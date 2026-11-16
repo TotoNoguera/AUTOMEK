@@ -46,6 +46,16 @@ body {
   }
 }
 
+/* iOS Safari hace zoom automático al enfocar un campo con fuente < 16px (y no lo revierte al navegar).
+   En pantallas táctiles los campos usan 16px; el escritorio (puntero fino) no cambia. No se bloquea el zoom del usuario. */
+@media (pointer: coarse) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}
+
 /* Tablas anchas: scroll horizontal contenido en vez de romper el layout en móvil */
 @media (max-width: 640px) {
   table {
