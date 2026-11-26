@@ -9,6 +9,7 @@ import { PageHeader } from "@/components/common/PageHeader";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Input, Label } from "@/components/ui/Input";
+import { KM_ERROR, parseKm } from "@/lib/km";
 import { Modal } from "@/components/ui/Modal";
 import { Table, Thead, Tbody, Tr, Th, Td } from "@/components/ui/Table";
 import { EmptyState, Skeleton } from "@/components/ui/EmptyState";
@@ -71,6 +72,11 @@ export default function ClientsPage() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    const kilometraje = addVehicleNow ? parseKm(vehicleFormData.kilometraje) : undefined;
+    if (kilometraje === null) {
+      showToast(KM_ERROR, "error");
+      return;
+    }
     setSubmitting(true);
     try {
       const response = await fetch("/api/clients", {
@@ -102,7 +108,7 @@ export default function ClientsPage() {
             marca: vehicleFormData.marca,
             modelo: vehicleFormData.modelo,
             anio: Number(vehicleFormData.anio) || currentYear,
-            kilometraje: vehicleFormData.kilometraje ? Number(vehicleFormData.kilometraje) : undefined,
+            kilometraje,
           }),
         });
 
@@ -262,7 +268,8 @@ export default function ClientsPage() {
                 <Label htmlFor="v-km">Kilometraje</Label>
                 <Input
                   id="v-km"
-                  type="number"
+                  type="text"
+                  inputMode="numeric"
                   value={vehicleFormData.kilometraje}
                   onChange={(e) => setVehicleFormData({ ...vehicleFormData, kilometraje: e.target.value })}
                 />

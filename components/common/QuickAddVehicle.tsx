@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import { Plus, X } from "lucide-react";
 import { Input, Label } from "@/components/ui/Input";
+import { KM_ERROR, parseKm } from "@/lib/km";
 import { Button } from "@/components/ui/Button";
 import { useToast } from "@/components/common/ToastProvider";
 
@@ -42,6 +43,11 @@ export function QuickAddVehicle({
 
   async function handleCreate() {
     if (busy.current) return;
+    const kilometraje = parseKm(form.kilometraje);
+    if (kilometraje === null) {
+      showToast(KM_ERROR, "error");
+      return;
+    }
     busy.current = true;
     setSubmitting(true);
     try {
@@ -54,7 +60,7 @@ export function QuickAddVehicle({
           marca: form.marca,
           modelo: form.modelo,
           anio: Number(form.anio) || currentYear,
-          kilometraje: form.kilometraje ? Number(form.kilometraje) : undefined,
+          kilometraje,
         }),
       });
       if (response.ok) {
@@ -127,7 +133,7 @@ export function QuickAddVehicle({
       </div>
       <div>
         <Label htmlFor="qa-km">Kilometraje</Label>
-        <Input id="qa-km" type="number" value={form.kilometraje} onChange={(e) => setForm({ ...form, kilometraje: e.target.value })} />
+        <Input id="qa-km" type="text" inputMode="numeric" value={form.kilometraje} onChange={(e) => setForm({ ...form, kilometraje: e.target.value })} />
       </div>
       <Button type="button" size="sm" loading={submitting} onClick={handleCreate}>
         Crear y usar

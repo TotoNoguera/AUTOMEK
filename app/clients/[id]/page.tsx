@@ -10,6 +10,7 @@ import { AppShell } from "@/components/layout/AppShell";
 import { Card, CardContent } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
+import { KM_ERROR, formatKm, parseKm } from "@/lib/km";
 import { Modal } from "@/components/ui/Modal";
 import { Table, Thead, Tbody, Tr, Th, Td } from "@/components/ui/Table";
 import { EmptyState, Skeleton } from "@/components/ui/EmptyState";
@@ -71,6 +72,11 @@ export default function ClientDetailPage() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    const kilometraje = parseKm(formData.kilometraje);
+    if (kilometraje === null) {
+      showToast(KM_ERROR, "error");
+      return;
+    }
     try {
       const url = editingId ? `/api/vehicles/${editingId}` : "/api/vehicles";
       const method = editingId ? "PUT" : "POST";
@@ -84,9 +90,7 @@ export default function ClientDetailPage() {
           marca: formData.marca,
           modelo: formData.modelo,
           anio: Number(formData.anio) || new Date().getFullYear(),
-          kilometraje: formData.kilometraje
-            ? parseInt(formData.kilometraje)
-            : undefined,
+          kilometraje,
         }),
       });
 
@@ -118,7 +122,7 @@ export default function ClientDetailPage() {
       marca: vehicle.marca,
       modelo: vehicle.modelo,
       anio: String(vehicle.anio),
-      kilometraje: vehicle.kilometraje?.toString() || "",
+      kilometraje: formatKm(vehicle.kilometraje, ""),
     });
     setShowForm(true);
   }
@@ -218,7 +222,8 @@ export default function ClientDetailPage() {
                   required
                 />
                 <Input
-                  type="number"
+                  type="text"
+                  inputMode="numeric"
                   placeholder="Kilometraje"
                   value={formData.kilometraje}
                   onChange={(e) => setFormData({ ...formData, kilometraje: e.target.value })}
@@ -256,7 +261,7 @@ export default function ClientDetailPage() {
                     <Td className="text-carbon-400">{vehicle.marca}</Td>
                     <Td className="text-carbon-400">{vehicle.modelo}</Td>
                     <Td className="text-carbon-400">{vehicle.anio}</Td>
-                    <Td className="text-carbon-400">{vehicle.kilometraje || "-"}</Td>
+                    <Td className="text-carbon-400">{formatKm(vehicle.kilometraje)}</Td>
                     <Td>
                       <div className="flex justify-end gap-3">
                         <button onClick={() => editVehicle(vehicle)} className="inline-flex items-center gap-1 text-xs font-medium text-brand-400 hover:text-brand-300">

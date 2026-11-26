@@ -14,6 +14,7 @@ import { AppShell } from "@/components/layout/AppShell";
 import { Card, CardContent } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Input, Textarea } from "@/components/ui/Input";
+import { KM_ERROR, formatKm, parseKm } from "@/lib/km";
 import { Badge } from "@/components/ui/Badge";
 import { Table, Thead, Tbody, Tr, Th, Td } from "@/components/ui/Table";
 import { Skeleton } from "@/components/ui/EmptyState";
@@ -117,8 +118,8 @@ export default function WorkOrderDetailPage() {
         setMotivoIngreso(data.motivoIngreso);
         setDiagnostico(data.diagnostico || "");
         setObservaciones(data.observaciones || "");
-        setKmIngreso(data.kmIngreso?.toString() || "");
-        setKmEgreso(data.kmEgreso?.toString() || "");
+        setKmIngreso(formatKm(data.kmIngreso, ""));
+        setKmEgreso(formatKm(data.kmEgreso, ""));
       } else {
         setNotFound(true);
       }
@@ -133,6 +134,12 @@ export default function WorkOrderDetailPage() {
   async function handleSaveEdit(e: React.FormEvent) {
     e.preventDefault();
     if (!workOrder) return;
+    const ingreso = parseKm(kmIngreso);
+    const egreso = parseKm(kmEgreso);
+    if (ingreso === null || egreso === null) {
+      showToast(KM_ERROR, "error");
+      return;
+    }
     try {
       const response = await fetch(`/api/work-orders/${workOrderId}`, {
         method: "PUT",
@@ -143,8 +150,8 @@ export default function WorkOrderDetailPage() {
           motivoIngreso,
           diagnostico: diagnostico || undefined,
           observaciones: observaciones || undefined,
-          kmIngreso: kmIngreso ? parseInt(kmIngreso) : undefined,
-          kmEgreso: kmEgreso ? parseInt(kmEgreso) : undefined,
+          kmIngreso: ingreso,
+          kmEgreso: egreso,
           items: workOrder.items.map((item) => ({
             // El producto vinculado viaja con el ítem: al guardar se reemplazan todos los ítems
             productId: item.productId ?? undefined,
@@ -380,8 +387,8 @@ export default function WorkOrderDetailPage() {
                 <form onSubmit={guard(handleSaveEdit)} className="space-y-4 border-t border-carbon-700 pt-4">
                   <div className="grid grid-cols-2 gap-4">
                     <Input type="text" placeholder="Motivo de ingreso *" value={motivoIngreso} onChange={(e) => setMotivoIngreso(e.target.value)} required className="col-span-2" />
-                    <Input type="number" placeholder="Km ingreso" value={kmIngreso} onChange={(e) => setKmIngreso(e.target.value)} />
-                    <Input type="number" placeholder="Km egreso" value={kmEgreso} onChange={(e) => setKmEgreso(e.target.value)} />
+                    <Input type="text" inputMode="numeric" placeholder="Km ingreso" value={kmIngreso} onChange={(e) => setKmIngreso(e.target.value)} />
+                    <Input type="text" inputMode="numeric" placeholder="Km egreso" value={kmEgreso} onChange={(e) => setKmEgreso(e.target.value)} />
                   </div>
                   <Textarea placeholder="Diagnóstico" value={diagnostico} onChange={(e) => setDiagnostico(e.target.value)} rows={2} />
                   <Textarea placeholder="Observaciones" value={observaciones} onChange={(e) => setObservaciones(e.target.value)} rows={2} />
@@ -401,7 +408,7 @@ export default function WorkOrderDetailPage() {
                     </div>
                     <div>
                       <span className="text-xs text-carbon-400">Km ingreso / egreso</span>
-                      <p className="text-carbon-100">{workOrder.kmIngreso ?? "-"} / {workOrder.kmEgreso ?? "-"}</p>
+                      <p className="text-carbon-100">{formatKm(workOrder.kmIngreso)} / {formatKm(workOrder.kmEgreso)}</p>
                     </div>
                   </div>
                   {workOrder.diagnostico && (

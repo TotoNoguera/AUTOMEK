@@ -9,6 +9,7 @@ import { PageHeader } from "@/components/common/PageHeader";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
+import { formatKm } from "@/lib/km";
 import { Table, Thead, Tbody, Tr, Th, Td } from "@/components/ui/Table";
 import { EmptyState, Skeleton } from "@/components/ui/EmptyState";
 
@@ -125,7 +126,7 @@ export default function VehiclesPage() {
                 <Td className="text-carbon-400">{vehicle.marca}</Td>
                 <Td className="text-carbon-400">{vehicle.modelo}</Td>
                 <Td className="text-carbon-400">{vehicle.anio}</Td>
-                <Td className="text-carbon-400">{vehicle.kilometraje || "-"}</Td>
+                <Td className="text-carbon-400">{formatKm(vehicle.kilometraje)}</Td>
                 <Td>
                   <Link href={`/clients/${vehicle.client.id}`} className="text-brand-400 hover:text-brand-300">
                     {vehicle.client.nombre}

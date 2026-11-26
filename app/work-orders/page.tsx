@@ -18,6 +18,7 @@ import { Table, Thead, Tbody, Tr, Th, Td } from "@/components/ui/Table";
 import { EmptyState, Skeleton } from "@/components/ui/EmptyState";
 import { QuickAddVehicle, type QuickVehicle } from "@/components/common/QuickAddVehicle";
 import { formatDateAR } from "@/lib/dates";
+import { KM_ERROR, parseKm } from "@/lib/km";
 
 interface WorkOrder {
   id: string;
@@ -160,6 +161,11 @@ export default function WorkOrdersPage() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    const km = parseKm(kmIngreso);
+    if (km === null) {
+      showToast(KM_ERROR, "error");
+      return;
+    }
     try {
       const response = await fetch("/api/work-orders", {
         method: "POST",
@@ -170,7 +176,7 @@ export default function WorkOrdersPage() {
           motivoIngreso,
           diagnostico: diagnostico || undefined,
           observaciones: observaciones || undefined,
-          kmIngreso: kmIngreso ? parseInt(kmIngreso) : undefined,
+          kmIngreso: km,
           items: items.map((item) => ({
             descripcion: item.descripcion,
             productId: item.productId,
@@ -257,7 +263,8 @@ export default function WorkOrdersPage() {
               required
             />
             <Input
-              type="number"
+              type="text"
+              inputMode="numeric"
               placeholder="Kilometraje de ingreso"
               value={kmIngreso}
               onChange={(e) => setKmIngreso(e.target.value)}

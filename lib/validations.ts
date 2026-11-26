@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { isValidDateString } from "./dates";
+import { KM_ERROR, MAX_KM, parseKm } from "./km";
 
 // Mensajes por defecto de Zod en español, para que ningún error técnico llegue al usuario en inglés.
 z.setErrorMap((issue, ctx) => {
@@ -31,7 +32,6 @@ z.setErrorMap((issue, ctx) => {
 });
 
 const MAX_MONEY = 1_000_000_000;
-const MAX_KM = 2_000_000;
 
 const hasAtMostTwoDecimals = (v: number) => Math.abs(v * 100 - Math.round(v * 100)) < 1e-6;
 const hasAtMostThreeDecimals = (v: number) => Math.abs(v * 1000 - Math.round(v * 1000)) < 1e-6;
@@ -89,13 +89,21 @@ const optionalEmail = z
   .optional()
   .transform((v) => (v ? v : undefined));
 
-const optionalKm = z
-  .number({ invalid_type_error: "El kilometraje debe ser un número" })
-  .int("El kilometraje debe ser un número entero")
-  .min(0, "El kilometraje no puede ser negativo")
-  .max(MAX_KM, "El kilometraje es demasiado alto")
-  .nullable()
-  .optional();
+// Acepta el entero o el texto en formato argentino ("102.600" = 102600); un texto inválido llega como texto y se rechaza
+const optionalKm = z.preprocess(
+  (v) => {
+    if (typeof v !== "string") return v;
+    const km = parseKm(v);
+    return km === null ? v : km;
+  },
+  z
+    .number({ invalid_type_error: KM_ERROR })
+    .int("El kilometraje debe ser un número entero")
+    .min(0, "El kilometraje no puede ser negativo")
+    .max(MAX_KM, "El kilometraje no puede superar los 999.999")
+    .nullable()
+    .optional()
+);
 
 const dateString = z
   .string({ required_error: "La fecha es requerida", invalid_type_error: "Fecha inválida" })

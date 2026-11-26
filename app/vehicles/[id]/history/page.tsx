@@ -10,6 +10,7 @@ import { Card, CardContent } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
 import { EmptyState, Skeleton } from "@/components/ui/EmptyState";
 import { formatDateAR, formatDateOnly } from "@/lib/dates";
+import { formatKm } from "@/lib/km";
 
 interface Item {
   id: string;
@@ -130,7 +131,7 @@ export default function VehicleHistoryPage() {
                     <div className="mt-4 grid grid-cols-3 gap-4 border-t border-carbon-700 pt-4">
                       <div>
                         <span className="text-xs text-carbon-400">Kilometraje actual</span>
-                        <p className="text-carbon-100">{vehicle.kilometraje ?? "-"}</p>
+                        <p className="text-carbon-100">{formatKm(vehicle.kilometraje)}</p>
                       </div>
                       <div>
                         <span className="text-xs text-carbon-400">Última visita</span>
@@ -160,7 +161,7 @@ export default function VehicleHistoryPage() {
                               {formatDateAR(wo.fecha)} <Badge variant="neutral">{wo.status}</Badge>
                             </p>
                             <p className="mt-1 text-sm text-carbon-400">
-                              Km ingreso/egreso: {wo.kmIngreso ?? "-"} / {wo.kmEgreso ?? "-"}
+                              Km ingreso/egreso: {formatKm(wo.kmIngreso)} / {formatKm(wo.kmEgreso)}
                             </p>
                             {wo.diagnostico && <p className="text-sm text-carbon-400">Diagnóstico: {wo.diagnostico}</p>}
                             <ul className="mt-1 list-inside list-disc text-sm text-carbon-500">
