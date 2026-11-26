@@ -33,6 +33,7 @@ Para usar otro archivo (por ejemplo la conexión de una branch de ronda): `AUTOM
 | `npm run qa:seed` | Siembra datos ficticios **a través de la app** (requiere `qa:dev`). |
 | `npm run qa:e2e:compat` | Regresión de punta a punta de los flujos existentes (requiere la app). |
 | `npm run qa:e2e:stock` | E2E del módulo de stock: productos, compras, ajustes, descuento por orden, faltantes, devoluciones (requiere la app y `qa:seed`). |
+| `npm run qa:e2e:deposits` | E2E de señas de turnos: registro único, traslado a la orden, saldo, Caja, anulaciones, concurrencia y aislamiento (requiere la app y `qa:seed`). |
 | `npm run qa:test:integration` | Pruebas de integración del servicio de stock con Vitest contra la base de QA. |
 | `npm run qa:db:checks` | Triggers, CHECK, claves compuestas, concurrencia con conexiones independientes, deadlocks y fuga de estado con pooler. |
 | `npm run qa:verify:migrations [-- --until stock]` | Compara `_prisma_migrations` con los archivos: orden, estado y checksum. |

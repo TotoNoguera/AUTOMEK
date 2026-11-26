@@ -1,6 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import { logAudit } from "@/lib/audit";
 import { BusinessError, CASH_CLOSED_MESSAGE, isTodayClosed, lockCashMovement, lockClient, lockWorkOrder } from "@/lib/cash";
+import { lockDepositSchedule } from "@/lib/deposits";
 import { round2 } from "@/lib/money";
 
 type Tx = Prisma.TransactionClient;
@@ -18,6 +19,8 @@ const fmt = (n: number) => n.toFixed(2);
  * que referencia al original. Así Caja, Cierres, Dashboard y Reportes se compensan solos y la trazabilidad se conserva.
  */
 export async function reverseCashMovement(tx: Tx, movementId: string, actor: Actor) {
+  // Si es una seña, primero se bloquea su turno (mismo orden de bloqueo que la conversión turno -> orden)
+  await lockDepositSchedule(tx, movementId, actor.tallerId);
   await lockCashMovement(tx, movementId);
   const original = await tx.cashMovement.findUnique({ where: { id: movementId } });
   if (!original || original.tallerId !== actor.tallerId) {
@@ -43,7 +46,8 @@ export async function reverseCashMovement(tx: Tx, movementId: string, actor: Act
     if (payment.status !== "PAGADO") {
       throw new BusinessError("El pago asociado ya no está vigente.", 409);
     }
-    await lockWorkOrder(tx, payment.workOrderId);
+    // Una seña de un turno sin convertir todavía no tiene orden
+    if (payment.workOrderId) await lockWorkOrder(tx, payment.workOrderId);
     await tx.payment.update({
       where: { id: payment.id },
       data: { status: "ANULADO", anuladoAt: new Date(), anuladoMotivo: actor.motivo },
@@ -112,7 +116,8 @@ export async function reverseCashMovement(tx: Tx, movementId: string, actor: Act
 /** Anula un cargo a cuenta corriente (no mueve caja): el pago pasa a ANULADO y la deuda del cliente disminuye. */
 export async function annulCreditCharge(tx: Tx, paymentId: string, actor: Actor) {
   const payment = await tx.payment.findUnique({ where: { id: paymentId }, include: { workOrder: true } });
-  if (!payment || payment.tallerId !== actor.tallerId) {
+  // Un cargo a cuenta corriente siempre pertenece a una orden (no se admite como seña)
+  if (!payment || payment.tallerId !== actor.tallerId || !payment.workOrderId || !payment.workOrder) {
     throw new BusinessError("Pago no encontrado.", 404);
   }
   await lockWorkOrder(tx, payment.workOrderId);

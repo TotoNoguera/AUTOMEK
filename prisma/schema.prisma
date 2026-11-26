@@ -312,6 +312,8 @@ model Schedule {
 
   workOrderId String?   @unique
 
+  payments  Payment[]  // Señas / anticipos recibidos por este turno
+
   createdAt DateTime   @default(now())
   updatedAt DateTime   @updatedAt
 
@@ -357,8 +359,14 @@ model Payment {
   tallerId  String
   taller    Taller     @relation(fields: [tallerId], references: [id], onDelete: Cascade)
 
-  workOrderId String
-  workOrder WorkOrder  @relation(fields: [workOrderId], references: [id])
+  // Orden que paga. Null solo en una seña de un turno que todavía no se convirtió en orden
+  // (la base exige orden o turno: CHECK payments_orden_o_turno_check)
+  workOrderId String?
+  workOrder WorkOrder?  @relation(fields: [workOrderId], references: [id], onDelete: Restrict)
+
+  // Turno en el que se recibió el pago como seña (se conserva después de trasladarlo a la orden)
+  scheduleId String?
+  schedule  Schedule?   @relation(fields: [scheduleId], references: [id], onDelete: Restrict)
 
   methodId  String
   method    PaymentMethod @relation(fields: [methodId], references: [id])
@@ -378,6 +386,7 @@ model Payment {
 
   @@index([tallerId])
   @@index([fecha])
+  @@index([scheduleId])
   @@map("payments")
 }
 

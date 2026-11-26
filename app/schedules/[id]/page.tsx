@@ -13,6 +13,9 @@ import { Input } from "@/components/ui/Input";
 import { ProductLink, type ProductOption } from "@/components/stock/ProductLink";
 import { Badge } from "@/components/ui/Badge";
 import { Skeleton } from "@/components/ui/EmptyState";
+import { PaymentForm, type PaymentFormValues } from "@/components/payments/PaymentForm";
+import { formatDateAR } from "@/lib/dates";
+import { round2 } from "@/lib/money";
 import { cn, formatCurrency } from "@/lib/utils";
 
 interface Schedule {
@@ -24,6 +27,15 @@ interface Schedule {
   workOrderId: string | null;
   client: { id: string; nombre: string };
   vehicle: { id: string; patente: string; marca: string; modelo: string };
+  payments: Array<{
+    id: string;
+    monto: number;
+    status: string;
+    fecha: string;
+    observaciones?: string | null;
+    anuladoMotivo?: string | null;
+    method: { nombre: string };
+  }>;
 }
 
 interface WorkOrderItemForm {
@@ -79,9 +91,9 @@ export default function ScheduleDetailPage() {
     loadSchedule();
   }, [scheduleId]);
 
-  async function loadSchedule() {
+  async function loadSchedule({ silent = false } = {}) {
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       const response = await fetch(`/api/schedules/${scheduleId}`);
       if (response.ok) {
         const data = await response.json();
@@ -172,6 +184,48 @@ export default function ScheduleDetailPage() {
     }
   }
 
+  async function registerDeposit({ methodId, monto, nota }: PaymentFormValues) {
+    try {
+      const response = await fetch(`/api/schedules/${scheduleId}/deposit`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ methodId, monto, observaciones: nota }),
+      });
+      if (response.ok) {
+        showToast("Seña registrada. El ingreso quedó cargado en Caja.", "success");
+        await loadSchedule({ silent: true });
+        return true;
+      }
+      const error = await response.json();
+      showToast(error.error, "error");
+      await loadSchedule({ silent: true });
+    } catch {
+      showToast("No se pudo registrar la seña. Revisá tu conexión y comprobá en Caja antes de reintentar.", "error");
+    }
+    return false;
+  }
+
+  async function annulDeposit(paymentId: string) {
+    const motivo = window.prompt("Motivo de la anulación (obligatorio). Se registra la salida del dinero en la caja de hoy.");
+    if (motivo === null) return;
+    try {
+      const response = await fetch(`/api/payments/${paymentId}/annul`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ motivo }),
+      });
+      if (response.ok) {
+        showToast("Seña anulada. Quedó registrada la anulación en Caja.", "success");
+        loadSchedule({ silent: true });
+      } else {
+        const error = await response.json();
+        showToast(error.error, "error");
+      }
+    } catch {
+      showToast("No se pudo anular la seña. Revisá tu conexión e intentá de nuevo.", "error");
+    }
+  }
+
   function addItem() {
     setItems([...items, { descripcion: "", cantidad: "1", precioUnitario: "0" }]);
   }
@@ -199,6 +253,10 @@ export default function ScheduleDetailPage() {
   }
 
   const total = items.reduce((sum, item) => sum + (Number(item.cantidad) || 0) * (Number(item.precioUnitario) || 0), 0);
+
+  const deposits = schedule?.payments ?? [];
+  const depositTotal = round2(deposits.filter((p) => p.status === "PAGADO").reduce((sum, p) => sum + p.monto, 0));
+  const balance = round2(total - depositTotal);
 
   async function convertToWorkOrder(e: React.FormEvent) {
     e.preventDefault();
@@ -305,12 +363,62 @@ export default function ScheduleDetailPage() {
                     </Button>
                   </Link>
                 )}
-                {!schedule.workOrderId && (
+                {!schedule.workOrderId && deposits.length === 0 && (
                   <Button variant="danger" onClick={deleteSchedule}>
                     <Trash2 className="h-4 w-4" /> Eliminar Turno
                   </Button>
                 )}
               </div>
+            </CardContent>
+          </Card>
+
+          <Card className="mb-8">
+            <CardContent>
+              <h3 className="mb-3 font-semibold text-white">Seña</h3>
+              {deposits.length > 0 && (
+                <ul className="mb-3 divide-y divide-carbon-700 text-sm">
+                  {deposits.map((p) => (
+                    <li key={p.id} className="flex items-center justify-between gap-3 py-2">
+                      <span className={p.status === "PAGADO" ? "text-carbon-300" : "text-carbon-500 line-through"}>
+                        {formatDateAR(p.fecha)} · {p.method.nombre}
+                        {p.observaciones ? ` · ${p.observaciones}` : ""}
+                        {p.status === "ANULADO" && p.anuladoMotivo ? ` — anulada: ${p.anuladoMotivo}` : ""}
+                      </span>
+                      <span className="flex items-center gap-3">
+                        <span className={p.status === "PAGADO" ? "font-semibold text-emerald-400" : "text-carbon-500 line-through"}>
+                          {formatCurrency(p.monto)}
+                        </span>
+                        {p.status === "PAGADO" && (
+                          <button onClick={() => annulDeposit(p.id)} className="text-xs font-medium text-red-400 hover:text-red-300">
+                            Anular
+                          </button>
+                        )}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {schedule.workOrderId ? (
+                <p className="text-sm text-carbon-400">
+                  {depositTotal > 0 ? "La seña ya está aplicada a la orden de trabajo." : "Este turno ya tiene orden de trabajo."}{" "}
+                  Los cobros siguientes se registran desde la orden.
+                </p>
+              ) : schedule.status === "CANCELADO" ? (
+                <p className="text-sm text-carbon-400">
+                  {depositTotal > 0
+                    ? "El turno está cancelado y la seña sigue en Caja. Si devolvés el dinero, anulala."
+                    : "El turno está cancelado: no admite señas."}
+                </p>
+              ) : depositTotal > 0 ? (
+                <p className="text-sm text-carbon-400">Al crear la orden de trabajo, la seña se descuenta del total automáticamente.</p>
+              ) : (
+                <>
+                  <p className="mb-3 text-sm text-carbon-400">
+                    Si el cliente dejó dinero para reservar, registralo acá: ingresa en Caja ahora y se descuenta de la orden.
+                  </p>
+                  <PaymentForm onSubmit={registerDeposit} submitLabel="Registrar Seña" excludeCuentaCorriente withNote />
+                </>
+              )}
             </CardContent>
           </Card>
 
@@ -392,7 +500,17 @@ export default function ScheduleDetailPage() {
                     + Agregar ítem
                   </button>
                   <div className="flex items-center justify-between border-t border-carbon-700 pt-4">
-                    <p className="text-lg font-bold text-white">Total: {formatCurrency(total)}</p>
+                    <div>
+                      <p className="text-lg font-bold text-white">Total: {formatCurrency(total)}</p>
+                      {depositTotal > 0 && (
+                        <>
+                          <p className="text-sm text-emerald-400">Seña recibida: {formatCurrency(depositTotal)}</p>
+                          <p className={cn("text-sm font-semibold", balance < 0 ? "text-amber-400" : "text-carbon-100")}>
+                            {balance < 0 ? "A favor del cliente" : "Saldo pendiente"}: {formatCurrency(Math.abs(balance))}
+                          </p>
+                        </>
+                      )}
+                    </div>
                     <Button type="submit" loading={submitting}>Crear Orden de Trabajo</Button>
                   </div>
                 </form>

@@ -1,5 +1,5 @@
 import { auth } from "@/lib/auth";
-import { unauthorizedResponse, noTallerResponse, validationErrorResponse } from "@/lib/api";
+import { unauthorizedResponse, noTallerResponse, validationErrorResponse, prismaCode } from "@/lib/api";
 import { db } from "@/lib/db";
 import { logAudit } from "@/lib/audit";
 import { ScheduleUpdateSchema } from "@/lib/validations";
@@ -25,7 +25,7 @@ export async function GET(
 
     const schedule = await db.schedule.findUnique({
       where: { id },
-      include: { client: true, vehicle: true },
+      include: { client: true, vehicle: true, payments: { include: { method: true }, orderBy: { fecha: "asc" } } },
     });
 
     if (!schedule || schedule.tallerId !== userTaller.tallerId) {
@@ -177,7 +177,22 @@ export async function DELETE(
       );
     }
 
-    await db.schedule.delete({ where: { id } });
+    // Una seña (vigente o anulada) es historial de caja: el turno se conserva
+    const depositMessage =
+      "No se puede eliminar este turno porque tiene una seña registrada. Cancelalo; si devolvés el dinero, anulá la seña.";
+    if ((await db.payment.count({ where: { scheduleId: id } })) > 0) {
+      return NextResponse.json({ error: depositMessage }, { status: 409 });
+    }
+
+    try {
+      await db.schedule.delete({ where: { id } });
+    } catch (err) {
+      // La clave foránea cubre una seña registrada al mismo tiempo que el borrado
+      if (prismaCode(err) === "P2003") {
+        return NextResponse.json({ error: depositMessage }, { status: 409 });
+      }
+      throw err;
+    }
 
     return NextResponse.json({ success: true }, { status: 200 });
   } catch (error) {

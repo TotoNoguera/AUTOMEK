@@ -2,6 +2,7 @@ import { auth } from "@/lib/auth";
 import { unauthorizedResponse, noTallerResponse, validationErrorResponse, serviceErrorResponse } from "@/lib/api";
 import { db } from "@/lib/db";
 import { logAudit } from "@/lib/audit";
+import { transferScheduleDeposits } from "@/lib/deposits";
 import { round2 } from "@/lib/money";
 import { assertProductsUsable } from "@/lib/stock";
 import { ScheduleToWorkOrderSchema } from "@/lib/validations";
@@ -89,6 +90,8 @@ export async function POST(
         where: { id },
         data: { workOrderId: created.id },
       });
+      // La seña del turno pasa a ser un pago de la orden: se vincula el mismo pago y su movimiento de caja
+      await transferScheduleDeposits(tx, { tallerId: userTaller.tallerId, userId: session.user.id }, id, created.id);
       await logAudit(tx, {
         userId: session.user.id,
 tallerId: userTaller.tallerId,
@@ -108,7 +111,7 @@ tallerId: userTaller.tallerId,
         newValue: { status: "COMPLETADO", workOrderId: created.id },
       });
       return created;
-    });
+    }, { timeout: 30000, maxWait: 20000 });
 
     if (!workOrder) {
       return NextResponse.json(

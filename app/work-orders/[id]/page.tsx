@@ -21,6 +21,7 @@ import { cn, formatCurrency } from "@/lib/utils";
 import { pendingAmount } from "@/lib/money";
 import { buildWhatsAppLink, whatsAppVehiculoListo, whatsAppRecordatorioPago } from "@/lib/whatsapp";
 import { formatDateAR } from "@/lib/dates";
+import { PaymentForm, type PaymentFormValues } from "@/components/payments/PaymentForm";
 
 interface WorkOrderItem {
   id: string;
@@ -38,6 +39,8 @@ interface Payment {
   fecha?: string;
   method?: { nombre: string };
   anuladoMotivo?: string | null;
+  /** Presente si el pago se recibió como seña en un turno */
+  scheduleId?: string | null;
 }
 
 interface WorkOrder {
@@ -86,6 +89,7 @@ export default function WorkOrderDetailPage() {
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [showPayment, setShowPayment] = useState(false);
 
   const [motivoIngreso, setMotivoIngreso] = useState("");
   const [diagnostico, setDiagnostico] = useState("");
@@ -103,9 +107,9 @@ export default function WorkOrderDetailPage() {
     loadWorkOrder();
   }, [workOrderId]);
 
-  async function loadWorkOrder() {
+  async function loadWorkOrder({ silent = false } = {}) {
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       const response = await fetch(`/api/work-orders/${workOrderId}`);
       if (response.ok) {
         const data = await response.json();
@@ -183,6 +187,29 @@ export default function WorkOrderDetailPage() {
     } catch {
       showToast("No se pudo anular el pago. Revisá tu conexión e intentá de nuevo.", "error");
     }
+  }
+
+  // Mismo endpoint que Caja: crea el pago y su movimiento, y rechaza montos mayores al saldo
+  async function registerPayment({ methodId, monto }: PaymentFormValues) {
+    try {
+      const response = await fetch("/api/cash-movements/ingreso", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ workOrderId, methodId, monto }),
+      });
+      if (response.ok) {
+        showToast("Cobro registrado correctamente", "success");
+        setShowPayment(false);
+        await loadWorkOrder({ silent: true });
+        return true;
+      }
+      const error = await response.json();
+      showToast(error.error, "error");
+      await loadWorkOrder({ silent: true });
+    } catch {
+      showToast("No se pudo registrar el cobro. Revisá tu conexión y comprobá los pagos antes de reintentar.", "error");
+    }
+    return false;
   }
 
   async function changeStatus(status: string) {
@@ -391,7 +418,7 @@ export default function WorkOrderDetailPage() {
                   )}
                   {workOrder.status === "ENTREGADA" ? (
                     <p className="mt-2 text-xs text-carbon-400">
-                      La orden ya fue entregada y no se puede modificar. Los cobros se registran desde Caja.
+                      La orden ya fue entregada y no se puede modificar. Los cobros pendientes se registran en la sección Pagos o en Caja.
                     </p>
                   ) : (
                     <Button variant="secondary" className="mt-2" onClick={() => setEditing(true)}>
@@ -462,6 +489,7 @@ export default function WorkOrderDetailPage() {
                 const pagos = todosLosPagos.filter((p) => p.status === "PAGADO");
                 const pagado = pagos.reduce((sum, p) => sum + p.monto, 0);
                 const pendiente = pendingAmount(workOrder.total, workOrder.payments || []);
+                const sena = pagos.filter((p) => p.scheduleId).reduce((sum, p) => sum + p.monto, 0);
                 return (
                   <>
                     <div className="mb-3 grid grid-cols-3 gap-4">
@@ -470,23 +498,25 @@ export default function WorkOrderDetailPage() {
                         <p className="font-semibold text-white">{formatCurrency(workOrder.total)}</p>
                       </div>
                       <div>
-                        <span className="text-xs text-carbon-400">Pagado</span>
+                        <span className="text-xs text-carbon-400">{sena > 0 ? "Seña / abonado" : "Abonado"}</span>
                         <p className="font-semibold text-emerald-400">{formatCurrency(pagado)}</p>
+                        {sena > 0 && <p className="text-xs text-carbon-400">Incluye seña de {formatCurrency(sena)}</p>}
                       </div>
                       <div>
-                        <span className="text-xs text-carbon-400">{pendiente < -0.004 ? "A favor del cliente" : "Pendiente"}</span>
+                        <span className="text-xs text-carbon-400">{pendiente < -0.004 ? "A favor del cliente" : "Saldo pendiente"}</span>
                         <p className={`font-semibold ${pendiente > 0.004 ? "text-red-400" : "text-emerald-400"}`}>
                           {formatCurrency(Math.abs(pendiente) <= 0.004 ? 0 : Math.abs(pendiente))}
                         </p>
                       </div>
                     </div>
                     {todosLosPagos.length === 0 ? (
-                      <p className="text-sm text-carbon-400">Todavía no hay pagos registrados. Los cobros se cargan desde Caja.</p>
+                      <p className="text-sm text-carbon-400">Todavía no hay pagos registrados.</p>
                     ) : (
                       <ul className="divide-y divide-carbon-700 text-sm">
                         {todosLosPagos.map((p, i) => (
                           <li key={p.id ?? i} className="flex items-center justify-between gap-3 py-2">
                             <span className={p.status === "PAGADO" ? "text-carbon-300" : "text-carbon-500 line-through"}>
+                              {p.scheduleId ? "Seña · " : ""}
                               {p.fecha ? formatDateAR(p.fecha) : ""} {p.method ? `· ${p.method.nombre}` : ""}
                               {p.status === "ANULADO" && p.anuladoMotivo ? ` — anulado: ${p.anuladoMotivo}` : ""}
                             </span>
@@ -501,6 +531,25 @@ export default function WorkOrderDetailPage() {
                           </li>
                         ))}
                       </ul>
+                    )}
+                    {pendiente > 0.004 && (
+                      <div className="no-print mt-3 border-t border-carbon-700 pt-3">
+                        {showPayment ? (
+                          <>
+                            <p className="mb-3 text-sm text-carbon-400">
+                              El importe viene completado con el saldo pendiente. Podés bajarlo para un pago parcial o una seña.
+                            </p>
+                            <PaymentForm onSubmit={registerPayment} submitLabel="Confirmar Cobro" initialAmount={pendiente.toFixed(2)} />
+                            <button type="button" onClick={() => setShowPayment(false)} className="mt-2 text-xs font-medium text-carbon-400 hover:text-white">
+                              Cancelar
+                            </button>
+                          </>
+                        ) : (
+                          <Button variant="success" onClick={() => setShowPayment(true)}>
+                            <Plus className="h-4 w-4" /> Registrar Cobro
+                          </Button>
+                        )}
+                      </div>
                     )}
                   </>
                 );

@@ -142,21 +142,28 @@ export default function CashMovementsPage() {
     loadTodaySummary();
   }, [loadTodaySummary]);
 
+  // Se vuelve a pedir después de cobrar o anular: el saldo pendiente de cada orden cambia
+  const loadWorkOrders = useCallback(async () => {
+    try {
+      const response = await fetch("/api/work-orders");
+      if (response.ok) setWorkOrders(await response.json());
+    } catch (error) {
+      console.error("Error loading work orders:", error);
+    }
+  }, []);
+
   useEffect(() => {
-    async function loadInitial() {
+    async function loadMethods() {
       try {
-        const [methodsRes, workOrdersRes] = await Promise.all([
-          fetch("/api/payment-methods"),
-          fetch("/api/work-orders"),
-        ]);
-        if (methodsRes.ok) setMethods(await methodsRes.json());
-        if (workOrdersRes.ok) setWorkOrders(await workOrdersRes.json());
+        const response = await fetch("/api/payment-methods");
+        if (response.ok) setMethods(await response.json());
       } catch (error) {
         console.error("Error loading initial data:", error);
       }
     }
-    loadInitial();
-  }, []);
+    loadMethods();
+    loadWorkOrders();
+  }, [loadWorkOrders]);
 
   const [reverseTarget, setReverseTarget] = useState<CashMovement | null>(null);
   const [reverseMotivo, setReverseMotivo] = useState("");
@@ -180,6 +187,7 @@ export default function CashMovementsPage() {
         setReverseTarget(null);
         loadMovements();
         loadTodaySummary();
+        loadWorkOrders();
       } else {
         const error = await response.json();
         showToast(error.error, "error");
@@ -218,6 +226,7 @@ export default function CashMovementsPage() {
         showToast("Ingreso registrado correctamente", "success");
         loadMovements();
         loadTodaySummary();
+        loadWorkOrders();
       } else {
         const error = await response.json();
         showToast(`Error: ${error.error}`, "error");
@@ -327,7 +336,16 @@ export default function CashMovementsPage() {
       <Modal open={showIngreso} onClose={() => setShowIngreso(false)} title="Registrar Ingreso">
         <form onSubmit={guard(handleIngresoSubmit)} className="space-y-4">
           <div className="grid grid-cols-2 gap-4">
-            <Select value={ingresoWorkOrderId} onChange={(e) => setIngresoWorkOrderId(e.target.value)}>
+            <Select
+              value={ingresoWorkOrderId}
+              onChange={(e) => {
+                const id = e.target.value;
+                const selected = workOrders.find((wo) => wo.id === id);
+                setIngresoWorkOrderId(id);
+                // Se propone cobrar solo lo que falta (descontando señas y pagos anteriores)
+                setIngresoMonto(selected ? pendienteDe(selected).toFixed(2) : "");
+              }}
+            >
               <option value="">Sin orden asociada (Anticipo)</option>
               {workOrders.filter((wo) => pendienteDe(wo) > 0.004).map((wo) => (
                 <option key={wo.id} value={wo.id}>
@@ -344,6 +362,12 @@ export default function CashMovementsPage() {
               ))}
             </Select>
           </div>
+          {!ingresoWorkOrderId && (
+            <p className="text-xs text-carbon-400">
+              ¿Es la seña de un turno? Cargala desde el turno en Agenda: así se descuenta sola de la orden. Un anticipo
+              suelto cargado acá no se vincula a ninguna orden.
+            </p>
+          )}
           <div className="grid grid-cols-2 gap-4">
             <Input type="number" placeholder="Monto *" min="0.01" step="0.01" value={ingresoMonto} onChange={(e) => setIngresoMonto(e.target.value)} required />
             <Input type="text" placeholder="Descripción" value={ingresoDescripcion} onChange={(e) => setIngresoDescripcion(e.target.value)} />

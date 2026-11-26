@@ -259,6 +259,13 @@ export const ClientCreditPaymentSchema = z.object({
   observaciones: optionalText("Observaciones", 500),
 });
 
+// Seña de un turno
+export const ScheduleDepositSchema = z.object({
+  methodId: z.string({ required_error: "Elegí un método de pago" }).cuid("Método de pago inválido"),
+  monto: money("Monto", 0.01),
+  observaciones: optionalText("Nota", 150),
+});
+
 // Technician schemas (Fase 7)
 export const TechnicianSchema = z.object({
   nombre: requiredText("Nombre", 2, 100),

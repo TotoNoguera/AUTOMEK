@@ -21,6 +21,11 @@ export async function lockWorkOrder(tx: Tx, id: string) {
   await tx.$queryRaw(Prisma.sql`SELECT "id" FROM ${tableRef("work_orders")} WHERE "id" = ${id} FOR UPDATE`);
 }
 
+/** Bloquea la fila del turno: serializa el registro y la anulación de la seña con la conversión del turno en orden. */
+export async function lockSchedule(tx: Tx, id: string) {
+  await tx.$queryRaw(Prisma.sql`SELECT "id" FROM ${tableRef("schedules")} WHERE "id" = ${id} FOR UPDATE`);
+}
+
 /** Bloquea la fila del cliente: serializa cambios simultáneos de su cuenta corriente. */
 export async function lockClient(tx: Tx, id: string) {
   await tx.$queryRaw(Prisma.sql`SELECT "id" FROM ${tableRef("clients")} WHERE "id" = ${id} FOR UPDATE`);
