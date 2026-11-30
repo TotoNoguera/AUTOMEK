@@ -3,22 +3,22 @@
 import { formatCurrency } from "@/lib/utils";
 import { useSubmitGuard } from "@/lib/useSubmitGuard";
 import { useEffect, useState, useCallback } from "react";
-import { Plus, Minus, Download, Wallet } from "lucide-react";
+import { Plus, Minus, Download, Wallet, Lock } from "lucide-react";
 import { useToast } from "@/components/common/ToastProvider";
-import { downloadCsv } from "@/lib/csv";
 import { AppShell } from "@/components/layout/AppShell";
 import { PageHeader } from "@/components/common/PageHeader";
-import { Card } from "@/components/ui/Card";
+import { Card, CardContent } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { MoneyInput } from "@/components/ui/MoneyInput";
 import { formatMoneyInput, moneyValue } from "@/lib/money";
 import { Input, Select } from "@/components/ui/Input";
 import { Modal } from "@/components/ui/Modal";
-import { Badge } from "@/components/ui/Badge";
-import { Table, Thead, Tbody, Tr, Th, Td } from "@/components/ui/Table";
 import { EmptyState, Skeleton } from "@/components/ui/EmptyState";
-import { StatCard } from "@/components/common/StatCard";
-import { formatDateAR, formatDateOnly, todayAR } from "@/lib/dates";
+import { CajaTabs } from "@/components/caja/CajaTabs";
+import { Totales, fechaHora, plural, type TotalesVista } from "@/components/caja/Totales";
+import { CATEGORIA_LABELS, ListaMovimientos, exportarMovimientos } from "@/components/caja/Movimientos";
+import type { VistaMovimiento } from "@/lib/caja-db";
+import { formatDateOnly, dateStringAR, todayAR } from "@/lib/dates";
 import { REPLAYED_MESSAGE, UNCERTAIN_MESSAGE, sendOnce, wasReplayed } from "@/lib/idempotent-fetch";
 
 interface PaymentMethod {
@@ -36,42 +36,26 @@ interface WorkOrderOption {
   payments: Array<{ monto: number; status: string }>;
 }
 
-interface CashMovement {
-  id: string;
-  tipo: "INGRESO" | "EGRESO";
-  categoria: string;
-  monto: number;
-  descripcion?: string;
-  fecha: string;
-  workOrder?: { id: string; client: { nombre: string }; vehicle: { patente: string } } | null;
-  reversalOfId?: string | null;
-  reversedBy?: { id: string } | null;
-  motivo?: string | null;
+interface CajaAhora extends TotalesVista {
+  ultimoCierre: { numero: number | null; closedAt: string | null; dia: string } | null;
+  /** Solo en talleres con un punto de partida configurado */
+  etapa: { desde: string; esPeriodoActual: boolean } | null;
+  cantidad: number;
+  /** Registros pendientes, incluidos los movimientos anulados y sus anulaciones */
+  registros: number;
+  corte: string;
+  movimientos: VistaMovimiento[];
+  puedeCerrar: boolean;
 }
 
-interface CashSummary {
-  modalidad: "DIARIO" | "SEMANAL";
-  hoyCerrado: boolean;
-  /** Hoy: saldo acumulado al comenzar el día, ingresos y egresos de hoy y saldo actual */
-  dia: { saldoInicial: number; ingresos: number; egresos: number; saldoFinal: number };
-  /** Todo lo posterior al último cierre anterior a hoy */
-  periodo: { desde: string; hasta: string; ingresos: number; egresos: number };
+function textoUltimoCierre(cierre: CajaAhora["ultimoCierre"]) {
+  if (!cierre) return "Todavía no hiciste ningún cierre";
+  // Un cierre anterior pudo hacerse días después de la fecha que cubría: en ese caso se muestra la fecha que cubría
+  if (cierre.numero === null && (!cierre.closedAt || dateStringAR(new Date(cierre.closedAt)) !== cierre.dia)) {
+    return `Cierre del ${formatDateOnly(cierre.dia)}`;
+  }
+  return cierre.closedAt ? fechaHora(cierre.closedAt) : formatDateOnly(cierre.dia);
 }
-
-const CATEGORIA_LABELS: Record<string, string> = {
-  PAGO_ORDEN: "Pago de Orden",
-  ANTICIPO: "Anticipo",
-  COMPRA_REPUESTOS: "Compra de Repuestos",
-  COMPRA_MATERIALES: "Compra de Materiales",
-  GASTO_SERVICIOS: "Gasto de Servicios",
-  GASTO_MANTENIMIENTO: "Gasto de Mantenimiento",
-  GASTO_SUELDOS: "Sueldos",
-  GASTO_ALQUILER: "Alquiler",
-  GASTO_SERVICIOS_UTILES: "Servicios (luz, agua, etc.)",
-  GASTO_IMPUESTOS: "Impuestos",
-  GASTO_OTROS: "Otros Gastos",
-  REVERSION: "Anulación",
-};
 
 const EGRESO_CATEGORIAS = [
   "COMPRA_REPUESTOS",
@@ -88,10 +72,8 @@ const EGRESO_CATEGORIAS = [
 export default function CashMovementsPage() {
   const { submitting, guard } = useSubmitGuard();
   const { showToast } = useToast();
-  const [movements, setMovements] = useState<CashMovement[]>([]);
   const [methods, setMethods] = useState<PaymentMethod[]>([]);
   const [workOrders, setWorkOrders] = useState<WorkOrderOption[]>([]);
-  const [tipoFilter, setTipoFilter] = useState("");
   const [loading, setLoading] = useState(true);
 
   const [showIngreso, setShowIngreso] = useState(false);
@@ -106,41 +88,29 @@ export default function CashMovementsPage() {
   const [egresoMonto, setEgresoMonto] = useState("");
   const [egresoDescripcion, setEgresoDescripcion] = useState("");
 
-  const [summary, setSummary] = useState<CashSummary | null>(null);
+  const [caja, setCaja] = useState<CajaAhora | null>(null);
+  const [showCierre, setShowCierre] = useState(false);
+  const [notas, setNotas] = useState("");
 
-  const loadTodaySummary = useCallback(async () => {
+  // El servidor calcula lo pendiente: todo lo que todavía no está en un cierre
+  const loadCaja = useCallback(async (): Promise<CajaAhora | null> => {
     try {
-      // El saldo lo calcula el servidor: último cierre más todos los movimientos posteriores, haya o no cierres diarios
       const response = await fetch("/api/cash-movements/summary", { cache: "no-store" });
-      setSummary(response.ok ? await response.json() : null);
+      const data = response.ok ? ((await response.json()) as CajaAhora) : null;
+      setCaja(data);
+      return data;
     } catch (error) {
-      console.error("Error loading today's cash summary:", error);
-    }
-  }, []);
-
-  const loadMovements = useCallback(async () => {
-    try {
-      setLoading(true);
-      const url = new URL("/api/cash-movements", window.location.origin);
-      if (tipoFilter) url.searchParams.set("tipo", tipoFilter);
-      const response = await fetch(url);
-      if (response.ok) {
-        setMovements(await response.json());
-      }
-    } catch (error) {
-      console.error("Error loading movements:", error);
+      console.error("Error loading cash summary:", error);
+      setCaja(null);
+      return null;
     } finally {
       setLoading(false);
     }
-  }, [tipoFilter]);
+  }, []);
 
   useEffect(() => {
-    loadMovements();
-  }, [loadMovements]);
-
-  useEffect(() => {
-    loadTodaySummary();
-  }, [loadTodaySummary]);
+    loadCaja();
+  }, [loadCaja]);
 
   // Se vuelve a pedir después de cobrar o anular: el saldo pendiente de cada orden cambia
   const loadWorkOrders = useCallback(async () => {
@@ -165,36 +135,34 @@ export default function CashMovementsPage() {
     loadWorkOrders();
   }, [loadWorkOrders]);
 
-  const [reverseTarget, setReverseTarget] = useState<CashMovement | null>(null);
-  const [reverseMotivo, setReverseMotivo] = useState("");
-
-  function openReverse(m: CashMovement) {
-    setReverseMotivo("");
-    setReverseTarget(m);
+  async function abrirCierre() {
+    // Se vuelve a leer al abrir la confirmación: lo que se muestra es lo que se va a cerrar
+    const actual = await loadCaja();
+    if (actual && actual.registros > 0) setShowCierre(true);
+    else if (!actual) showToast("No se pudo leer la Caja. Reintentá en unos segundos.", "error");
   }
 
-  async function handleReverse(e: React.FormEvent) {
-    e.preventDefault();
-    if (!reverseTarget) return;
+  async function confirmarCierre() {
+    if (!caja) return;
     try {
-      const response = await fetch(`/api/cash-movements/${reverseTarget.id}/reverse`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ motivo: reverseMotivo }),
-      });
+      const response = await sendOnce("/api/daily-closes", { corte: caja.corte, notas: notas || undefined });
       if (response.ok) {
-        showToast("Movimiento anulado. Quedó registrada la anulación en Caja.", "success");
-        setReverseTarget(null);
-        loadMovements();
-        loadTodaySummary();
-        loadWorkOrders();
+        const cierre = await response.json();
+        setShowCierre(false);
+        setNotas("");
+        showToast(
+          wasReplayed(response) ? `El cierre n.º ${cierre.numero} ya había quedado guardado: no se duplicó.` : `Cierre n.º ${cierre.numero} guardado. Empieza un período nuevo.`,
+          wasReplayed(response) ? "info" : "success"
+        );
       } else {
-        const error = await response.json();
-        showToast(error.error, "error");
+        // Si la Caja cambió, la confirmación queda abierta con los importes actualizados
+        showToast(`Error: ${(await response.json()).error}`, "error");
       }
     } catch {
-      showToast("No se pudo anular el movimiento. Revisá tu conexión e intentá de nuevo.", "error");
+      showToast("No pudimos confirmar si se cerró. Revisá tu conexión y volvé a tocar el botón: no se va a duplicar.", "error");
     }
+    await loadCaja();
+    loadWorkOrders();
   }
 
   function pendienteDe(wo: WorkOrderOption) {
@@ -220,8 +188,7 @@ export default function CashMovementsPage() {
         setIngresoDescripcion("");
         setShowIngreso(false);
         showToast(wasReplayed(response) ? REPLAYED_MESSAGE : "Ingreso registrado correctamente", wasReplayed(response) ? "info" : "success");
-        loadMovements();
-        loadTodaySummary();
+        loadCaja();
         loadWorkOrders();
       } else {
         const error = await response.json();
@@ -245,9 +212,8 @@ export default function CashMovementsPage() {
         setEgresoMonto("");
         setEgresoDescripcion("");
         setShowEgreso(false);
-        showToast(wasReplayed(response) ? REPLAYED_MESSAGE : "Egreso registrado correctamente", wasReplayed(response) ? "info" : "success");
-        loadMovements();
-        loadTodaySummary();
+        showToast(wasReplayed(response) ? REPLAYED_MESSAGE : "Gasto registrado correctamente", wasReplayed(response) ? "info" : "success");
+        loadCaja();
       } else {
         const error = await response.json();
         showToast(`Error: ${error.error}`, "error");
@@ -257,86 +223,71 @@ export default function CashMovementsPage() {
     }
   }
 
-  function exportCsv() {
-    downloadCsv(
-      `movimientos-caja-${todayAR()}.csv`,
-      ["Fecha", "Tipo", "Categoría", "Cliente", "Vehículo", "Descripción", "Monto"],
-      movements.map((m) => [
-        formatDateAR(m.fecha),
-        m.tipo === "INGRESO" ? "Ingreso" : "Egreso",
-        CATEGORIA_LABELS[m.categoria] || m.categoria,
-        m.workOrder?.client.nombre || "",
-        m.workOrder?.vehicle.patente || "",
-        m.descripcion || "",
-        m.monto.toFixed(2),
-      ])
-    );
-  }
+  const sinMovimientos = !caja || caja.registros === 0;
 
   return (
     <AppShell>
-      <PageHeader
-        title="Caja y Movimientos"
-        description="Ingresos y egresos de tu taller"
-        actions={
-          <>
-            <Button variant="success" onClick={() => { setShowIngreso(true); setShowEgreso(false); }}>
-              <Plus className="h-4 w-4" /> Nuevo Ingreso
-            </Button>
-            <Button variant="danger" onClick={() => { setShowEgreso(true); setShowIngreso(false); }}>
-              <Minus className="h-4 w-4" /> Nuevo Egreso
-            </Button>
-          </>
-        }
-      />
+      <PageHeader title="Caja" />
+      <CajaTabs />
 
-      {summary && (
-        <div className="mb-6">
-          <div className="grid grid-cols-1 gap-4 min-[480px]:grid-cols-2 md:grid-cols-4">
-            <StatCard label="Saldo Inicial (hoy)" value={formatCurrency(summary.dia.saldoInicial)} tone="neutral" />
-            <StatCard label="Ingresos de Hoy" value={formatCurrency(summary.dia.ingresos)} tone="success" />
-            <StatCard label="Egresos de Hoy" value={formatCurrency(summary.dia.egresos)} tone="danger" />
-            <StatCard label="Saldo Actual" value={formatCurrency(summary.dia.saldoFinal)} tone="brand" />
-          </div>
-          {summary.modalidad === "SEMANAL" && !summary.hoyCerrado && (
-            <div className="mt-4">
-              <p className="mb-2 text-sm font-medium text-carbon-200">
-                Semana sin cerrar: del {formatDateOnly(summary.periodo.desde)} al {formatDateOnly(summary.periodo.hasta)}
+      {loading ? (
+        <Skeleton className="h-72 w-full max-w-xl" />
+      ) : !caja ? (
+        <Card className="max-w-xl">
+          <CardContent>
+            <p className="text-sm text-carbon-200">No se pudo cargar la Caja.</p>
+            <Button variant="outline" className="mt-3" onClick={() => loadCaja()}>Reintentar</Button>
+          </CardContent>
+        </Card>
+      ) : (
+        <Card className="max-w-xl">
+          <CardContent className="space-y-4">
+            <div>
+              <p className="text-sm font-semibold text-white">{caja.etapa?.esPeriodoActual ? "Nueva etapa de Caja" : "Desde el último cierre"}</p>
+              <p className="text-sm text-carbon-300">
+                {caja.etapa?.esPeriodoActual ? `Desde el ${fechaHora(caja.etapa.desde)}` : textoUltimoCierre(caja.ultimoCierre)}
               </p>
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-                <StatCard label="Ingresos del período" value={formatCurrency(summary.periodo.ingresos)} tone="success" />
-                <StatCard label="Egresos del período" value={formatCurrency(summary.periodo.egresos)} tone="danger" />
-                <StatCard label="Resultado del período" value={formatCurrency(summary.periodo.ingresos - summary.periodo.egresos)} tone="brand" />
-              </div>
             </div>
-          )}
-          <p className="mt-2 text-xs text-carbon-400">
-            El saldo parte del último cierre y suma todos los movimientos posteriores, aunque haya días sin cerrar.
-            {summary.hoyCerrado && " La caja de hoy ya está cerrada: los próximos movimientos se cargan desde mañana."}
-          </p>
-        </div>
+            <Totales totales={caja} />
+            <p className="text-sm text-carbon-300">
+              {sinMovimientos ? (caja.etapa?.esPeriodoActual ? "Todavía no hay movimientos en esta etapa." : "No hay movimientos desde el último cierre.") : `${plural(caja.cantidad)} sin cerrar`}
+            </p>
+            <div className="grid grid-cols-2 gap-3">
+              <Button size="lg" variant="success" onClick={() => { setShowIngreso(true); setShowEgreso(false); }}>
+                <Plus className="h-4 w-4" /> Ingreso
+              </Button>
+              <Button size="lg" variant="danger" onClick={() => { setShowEgreso(true); setShowIngreso(false); }}>
+                <Minus className="h-4 w-4" /> Gasto
+              </Button>
+            </div>
+            {caja.puedeCerrar ? (
+              <Button size="lg" className="w-full" onClick={abrirCierre} disabled={sinMovimientos}>
+                <Lock className="h-4 w-4" /> Cerrar Caja
+              </Button>
+            ) : (
+              <p className="text-center text-xs text-carbon-400">Solo un administrador del taller puede cerrar la Caja.</p>
+            )}
+          </CardContent>
+        </Card>
       )}
 
-      <Modal open={reverseTarget !== null} onClose={() => setReverseTarget(null)} title="Anular movimiento">
-        <form onSubmit={guard(handleReverse)} className="space-y-4">
-          <p className="text-sm text-carbon-300">
-            Se va a anular {reverseTarget ? `el movimiento de ${formatCurrency(reverseTarget.monto)}` : ""}. No se borra: queda registrado con su contraasiento y el motivo.
-          </p>
-          <Input
-            type="text"
-            placeholder="Motivo de la anulación *"
-            value={reverseMotivo}
-            onChange={(e) => setReverseMotivo(e.target.value)}
-            maxLength={200}
-            required
-          />
-          <div className="flex justify-end gap-2">
-            <Button type="button" variant="secondary" onClick={() => setReverseTarget(null)}>
-              Cancelar
-            </Button>
-            <Button type="submit" loading={submitting} variant="danger">Anular movimiento</Button>
-          </div>
-        </form>
+      <Modal open={showCierre && caja !== null} onClose={() => setShowCierre(false)} title="Cerrar Caja">
+        {caja && (
+          <form onSubmit={guard(confirmarCierre)} className="space-y-4">
+            <p className="text-sm text-carbon-300">{plural(caja.cantidad)} sin cerrar</p>
+            <Totales totales={caja} />
+            <p className="rounded-lg border border-carbon-700 bg-carbon-900 px-3 py-2 text-sm text-carbon-200">
+              Cerrar Caja guarda los movimientos, no retira ni mueve dinero.
+            </p>
+            <Input type="text" placeholder="Nota (opcional)" value={notas} onChange={(e) => setNotas(e.target.value)} maxLength={500} />
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="secondary" onClick={() => setShowCierre(false)}>
+                Cancelar
+              </Button>
+              <Button type="submit" loading={submitting} disabled={caja.registros === 0}>Confirmar cierre</Button>
+            </div>
+          </form>
+        )}
       </Modal>
 
       <Modal open={showIngreso} onClose={() => setShowIngreso(false)} title="Registrar Ingreso">
@@ -387,7 +338,7 @@ export default function CashMovementsPage() {
         </form>
       </Modal>
 
-      <Modal open={showEgreso} onClose={() => setShowEgreso(false)} title="Registrar Egreso">
+      <Modal open={showEgreso} onClose={() => setShowEgreso(false)} title="Registrar Gasto">
         <form onSubmit={guard(handleEgresoSubmit)} className="space-y-4">
           <div className="grid grid-cols-2 gap-4 items-start">
             <Select value={egresoCategoria} onChange={(e) => setEgresoCategoria(e.target.value)} required>
@@ -405,83 +356,26 @@ export default function CashMovementsPage() {
             <Button type="button" variant="secondary" onClick={() => setShowEgreso(false)}>
               Cancelar
             </Button>
-            <Button type="submit" loading={submitting} variant="danger">Registrar Egreso</Button>
+            <Button type="submit" loading={submitting} variant="danger">Registrar Gasto</Button>
           </div>
         </form>
       </Modal>
 
-      <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <Select value={tipoFilter} onChange={(e) => setTipoFilter(e.target.value)} className="sm:max-w-xs">
-          <option value="">Todos los movimientos</option>
-          <option value="INGRESO">Solo Ingresos</option>
-          <option value="EGRESO">Solo Egresos</option>
-        </Select>
-        <Button variant="outline" onClick={exportCsv} disabled={movements.length === 0}>
-          <Download className="h-4 w-4" /> Exportar CSV
-        </Button>
-      </div>
-
-      {loading ? (
-        <div className="space-y-2">
-          {Array.from({ length: 6 }).map((_, i) => (
-            <Skeleton key={i} className="h-12 w-full" />
-          ))}
-        </div>
-      ) : movements.length === 0 ? (
-        <Card>
-          <EmptyState icon={Wallet} title="No hay movimientos registrados" />
+      {caja && caja.movimientos.length > 0 ? (
+        <section className="mt-8 max-w-3xl">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-lg font-semibold text-white">Movimientos sin cerrar</h2>
+            <Button variant="outline" size="sm" onClick={() => exportarMovimientos(`caja-sin-cerrar-${todayAR()}.csv`, caja.movimientos)}>
+              <Download className="h-4 w-4" /> Exportar CSV
+            </Button>
+          </div>
+          <ListaMovimientos movimientos={caja.movimientos} onAnulado={() => { loadCaja(); loadWorkOrders(); }} />
+        </section>
+      ) : caja ? (
+        <Card className="mt-8 max-w-xl">
+          <EmptyState icon={Wallet} title="Todavía no hay movimientos en este período" />
         </Card>
-      ) : (
-        <Table stickyActions>
-          <Thead>
-            <tr>
-              <Th>Fecha</Th>
-              <Th>Tipo</Th>
-              <Th>Categoría</Th>
-              <Th>Orden</Th>
-              <Th>Descripción</Th>
-              <Th>Monto</Th>
-              <Th>Acciones</Th>
-            </tr>
-          </Thead>
-          <Tbody>
-            {movements.map((m) => (
-              <Tr key={m.id}>
-                <Td className="text-carbon-400">{formatDateAR(m.fecha)}</Td>
-                <Td>
-                  <Badge variant={m.tipo === "INGRESO" ? "success" : "danger"}>{m.tipo === "INGRESO" ? "Ingreso" : "Egreso"}</Badge>
-                </Td>
-                <Td className="text-carbon-400">{CATEGORIA_LABELS[m.categoria] || m.categoria}</Td>
-                <Td className="text-carbon-400">{m.workOrder ? `${m.workOrder.client.nombre} - ${m.workOrder.vehicle.patente}` : "-"}</Td>
-                <Td className="text-carbon-400">{m.descripcion || "-"}</Td>
-                {(() => {
-                  // Efecto real sobre la caja: ingreso suma, egreso resta; una anulación tiene el signo contrario al original
-                  const efecto = m.tipo === "EGRESO" ? -m.monto : m.monto;
-                  return (
-                    <Td className={`font-semibold ${efecto >= 0 ? "text-emerald-400" : "text-red-400"}`}>
-                      {efecto > 0 ? "+" : ""}{formatCurrency(efecto)}
-                    </Td>
-                  );
-                })()}
-                <Td>
-                  {m.reversedBy ? (
-                    <Badge variant="neutral">Anulado</Badge>
-                  ) : m.categoria === "REVERSION" ? (
-                    <span className="text-xs text-carbon-400">{m.motivo || "Anulación"}</span>
-                  ) : (
-                    <button
-                      onClick={() => openReverse(m)}
-                      className="text-xs font-medium text-red-400 hover:text-red-300"
-                    >
-                      Anular
-                    </button>
-                  )}
-                </Td>
-              </Tr>
-            ))}
-          </Tbody>
-        </Table>
-      )}
+      ) : null}
     </AppShell>
   );
 }

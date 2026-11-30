@@ -262,9 +262,15 @@ export const CashMovementEgresoSchema = z.object({
   descripcion: optionalText("Descripción", 200),
 });
 
-export const DailyCloseSchema = z.object({
-  fecha: dateString,
+// Cierre de Caja: se cierra todo lo pendiente; no se elige fecha. `corte` identifica lo que el usuario vio al confirmar
+const RECARGAR = "Actualizá la pantalla de Caja (recargá la página) e intentá de nuevo.";
+export const CajaCierreSchema = z.object({
+  corte: z.string({ required_error: RECARGAR, invalid_type_error: RECARGAR }).regex(/^[a-f0-9]{32}$/, RECARGAR),
   notas: optionalText("Notas", 500),
+});
+
+export const DeshacerCierreSchema = z.object({
+  motivo: requiredText("Motivo", 3, 200),
 });
 
 export const WorkOrderCancelSchema = z.object({

@@ -1,6 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import { logAudit } from "@/lib/audit";
-import { BusinessError, CASH_CLOSED_MESSAGE, isTodayClosed, lockCashMovement, lockClient, lockWorkOrder } from "@/lib/cash";
+import { BusinessError, lockCashForMovement, lockCashMovement, lockClient, lockWorkOrder } from "@/lib/cash";
 import { lockDepositSchedule } from "@/lib/deposits";
 import { round2 } from "@/lib/money";
 
@@ -24,6 +24,8 @@ const MISSING_ACCOUNT_MESSAGE =
 export async function reverseCashMovement(tx: Tx, movementId: string, actor: Actor) {
   // Si es una seña, primero se bloquea su turno (mismo orden de bloqueo que la conversión turno -> orden)
   await lockDepositSchedule(tx, movementId, actor.tallerId);
+  // Antes de bloquear el movimiento: un cierre en curso bloquea el taller y después asigna los movimientos (así no se cruzan)
+  await lockCashForMovement(tx, actor.tallerId);
   await lockCashMovement(tx, movementId);
   const original = await tx.cashMovement.findUnique({ where: { id: movementId } });
   if (!original || original.tallerId !== actor.tallerId) {
@@ -36,10 +38,7 @@ export async function reverseCashMovement(tx: Tx, movementId: string, actor: Act
   if (already) {
     throw new BusinessError("Este movimiento ya fue anulado.", 409);
   }
-  // La anulación se registra en la caja de HOY: no puede caer en un día ya cerrado
-  if (await isTodayClosed(tx, actor.tallerId)) {
-    throw new BusinessError(CASH_CLOSED_MESSAGE, 409);
-  }
+  // La anulación es un movimiento nuevo y queda pendiente: nunca modifica el cierre donde está el original
 
   if (original.paymentId) {
     const payment = await tx.payment.findUnique({ where: { id: original.paymentId } });

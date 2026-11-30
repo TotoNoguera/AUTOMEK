@@ -12,10 +12,6 @@ const B = await loginAs(db, "qa-beta@example.invalid");
 const ut = async (email) => (await db.userTaller.findFirst({ where: { user: { email } } })).tallerId;
 const alfa = await ut("qa-alfa@example.invalid");
 const beta = await ut("qa-beta@example.invalid");
-const today = new Date(`${todayAR()}T00:00:00.000Z`);
-if (await db.dailyClose.findUnique({ where: { tallerId_fecha: { tallerId: alfa, fecha: today } } })) {
-  throw new Error("El taller Alfa de QA tiene la caja de hoy cerrada: no se puede probar el registro de señas.");
-}
 
 let r = await A("GET", "/api/payment-methods");
 const M = Object.fromEntries(r.d.map((m) => [m.tipo, m.id]));
@@ -187,19 +183,17 @@ for (let i = 0; i < 6; i++) {
 }
 check(consistent === 6, "anulación vs conversión: ambas terminan, sin bloqueos y todo vinculado (6 rondas)", `${consistent}/6`);
 
-section("9) Caja de hoy cerrada");
-// Se simula el cierre en Beta (QA) y se quita al terminar, salvo que ya existiera
-const existingClose = await db.dailyClose.findUnique({ where: { tallerId_fecha: { tallerId: beta, fecha: today } } });
+section("9) Seña después de cerrar la Caja del mismo día");
 const bClient = (await B("POST", "/api/clients", { nombre: `Seña B ${SUF}` })).d.id;
 const bVehicle = (await B("POST", "/api/vehicles", { clientId: bClient, patente: "B" + randomHex(3).toUpperCase(), marca: "Fiat", modelo: "Uno", anio: 2012 })).d.id;
 const bSchedule = (await B("POST", "/api/schedules", { clientId: bClient, vehicleId: bVehicle, fecha: todayAR(), hora: "17:00", motivo: "QA" })).d.id;
-const tempClose = existingClose ? null : await db.dailyClose.create({ data: { tallerId: beta, fecha: today, estado: "CERRADO", closedAt: new Date() } });
-try {
-  r = await deposit(bSchedule, 500, MB.EFECTIVO, B);
-  check(r.s === 409 && (await paymentsOf(bSchedule)).length === 0, "con la caja cerrada no se registra la seña ni queda un pago suelto -> 409", r.s);
-} finally {
-  if (tempClose) await db.dailyClose.delete({ where: { id: tempClose.id } });
-}
+const pendienteB = async () => (await B("GET", "/api/cash-movements/summary")).d;
+await B("POST", "/api/cash-movements/egreso", { categoria: "GASTO_OTROS", monto: 1 });
+r = await B("POST", "/api/daily-closes", { corte: (await pendienteB()).corte });
+check(r.s === 201, "Beta cierra la Caja", `${r.s} ${r.d?.error ?? ""}`);
+r = await deposit(bSchedule, 500, MB.EFECTIVO, B);
+let pend = await pendienteB();
+check(r.s === 201 && (await paymentsOf(bSchedule)).length === 1 && pend.registros === 1 && pend.ingresos === 500, "la seña se registra el mismo día y queda en el período nuevo", `${r.s} ${JSON.stringify([pend.registros, pend.ingresos])}`);
 
 section("10) Integridad final");
 const q = async (sql) => Number((await db.$queryRawUnsafe(sql))[0].n);

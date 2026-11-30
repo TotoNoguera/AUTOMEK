@@ -45,7 +45,15 @@ else check(hasStock, "existen las tablas de Stock");
 const cantidad = (await db.query(`SELECT data_type FROM information_schema.columns WHERE table_schema = current_schema() AND table_name='quote_items' AND column_name='cantidad'`)).rows[0];
 check(cantidad?.data_type === (until ? "integer" : "numeric"), `quote_items.cantidad es ${cantidad?.data_type}`);
 const triggers = (await db.query(`SELECT count(*)::int n FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid WHERE c.relnamespace = current_schema()::regnamespace AND NOT t.tgisinternal`)).rows[0].n;
-check(hasStock ? triggers === 7 : triggers === 0, `${triggers} triggers de integridad`);
+// 7 de Stock; la migración de cierres manuales agrega 2 de Caja y la de punto de partida, 1
+const deCaja = [
+  ...(expected.some((d) => d.endsWith("caja_cierres_manuales")) ? ["cash_movements_cierre_guard_trg", "daily_closes_manual_guard_trg"] : []),
+  ...(expected.some((d) => d.endsWith("caja_inicios")) ? ["caja_inicios_guard_trg"] : []),
+];
+const esperados = hasStock ? 7 + deCaja.length : 0;
+check(triggers === esperados, `${triggers} triggers de integridad (esperados ${esperados})`);
+const nombres = new Set((await db.query(`SELECT t.tgname::text n FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid WHERE c.relnamespace = current_schema()::regnamespace AND NOT t.tgisinternal`)).rows.map((r) => r.n));
+for (const nombre of deCaja) check(nombres.has(nombre), `existe la protección ${nombre}`);
 const version = (await db.query(`SELECT current_setting('server_version') v`)).rows[0].v;
 console.log(`  PostgreSQL ${version}; tablas: ${tables.length}`);
 

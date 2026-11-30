@@ -1,7 +1,7 @@
 import { auth } from "@/lib/auth";
 import { unauthorizedResponse, noTallerResponse, validationErrorResponse, prismaCode } from "@/lib/api";
 import { db } from "@/lib/db";
-import { BusinessError, CASH_CLOSED_MESSAGE, isTodayClosed, lockClient } from "@/lib/cash";
+import { BusinessError, lockCashForMovement, lockClient } from "@/lib/cash";
 import { round2 } from "@/lib/money";
 import { ClientCreditPaymentSchema } from "@/lib/validations";
 import { NextRequest, NextResponse } from "next/server";
@@ -40,9 +40,7 @@ export async function POST(
 
     try {
     return await runIdempotent({ request, tallerId: userTaller.tallerId, body, status: 200 }, async (tx) => {
-      if (await isTodayClosed(tx, userTaller.tallerId)) {
-        throw new BusinessError(CASH_CLOSED_MESSAGE, 409);
-      }
+      await lockCashForMovement(tx, userTaller.tallerId);
       // Bloquea al cliente: pagos simultáneos de cuenta corriente se aplican de a uno sin perder saldo
       await lockClient(tx, id);
       let credit = await tx.clientCredit.findUnique({

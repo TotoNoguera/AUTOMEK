@@ -14,7 +14,8 @@ import {
   ScheduleUpdateSchema,
   CashMovementIngresoSchema,
   CashMovementEgresoSchema,
-  DailyCloseSchema,
+  CajaCierreSchema,
+  DeshacerCierreSchema,
   ClientCreditPaymentSchema,
   TechnicianSchema,
   GoalSchema,
@@ -290,13 +291,34 @@ describe("CashMovementIngresoSchema / CashMovementEgresoSchema", () => {
   });
 });
 
-describe("DailyCloseSchema", () => {
-  it("rechaza fecha malformada", () => {
-    expect(DailyCloseSchema.safeParse({ fecha: "2026/09/01" }).success).toBe(false);
+describe("CajaCierreSchema", () => {
+  const corte = "a".repeat(32);
+
+  it("exige la huella de lo que el usuario vio y rechaza una malformada", () => {
+    for (const malo of [{}, { corte: "" }, { corte: "abc" }, { corte: 123 }, { corte: "z".repeat(32) }]) {
+      expect(CajaCierreSchema.safeParse(malo).success).toBe(false);
+    }
   });
 
-  it("acepta fecha válida sin notas", () => {
-    expect(DailyCloseSchema.safeParse({ fecha: "2026-09-01" }).success).toBe(true);
+  it("una pantalla anterior que todavía envía una fecha recibe el aviso de recargar", () => {
+    const r = CajaCierreSchema.safeParse({ fecha: "2026-09-01" });
+    expect(r.success).toBe(false);
+    expect(r.error?.issues[0].message).toMatch(/recargá/i);
+  });
+
+  it("acepta la huella sin notas y no admite elegir una fecha", () => {
+    const r = CajaCierreSchema.safeParse({ corte, fecha: "2020-01-01" });
+    expect(r.success).toBe(true);
+    expect(r.data).toEqual({ corte, notas: undefined });
+  });
+});
+
+describe("DeshacerCierreSchema", () => {
+  it("el motivo es obligatorio, de 3 a 200 caracteres", () => {
+    for (const malo of [{}, { motivo: "" }, { motivo: "   " }, { motivo: "ab" }, { motivo: "x".repeat(201) }]) {
+      expect(DeshacerCierreSchema.safeParse(malo).success).toBe(false);
+    }
+    expect(DeshacerCierreSchema.safeParse({ motivo: "Cerré por error" }).success).toBe(true);
   });
 });
 

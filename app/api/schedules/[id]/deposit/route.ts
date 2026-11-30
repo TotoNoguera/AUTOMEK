@@ -1,7 +1,7 @@
 import { auth } from "@/lib/auth";
 import { unauthorizedResponse, noTallerResponse, validationErrorResponse, serviceErrorResponse } from "@/lib/api";
 import { logAudit } from "@/lib/audit";
-import { BusinessError, CASH_CLOSED_MESSAGE, isTodayClosed, lockSchedule } from "@/lib/cash";
+import { BusinessError, lockCashForMovement, lockSchedule } from "@/lib/cash";
 import { db } from "@/lib/db";
 import { ScheduleDepositSchema } from "@/lib/validations";
 import { NextRequest, NextResponse } from "next/server";
@@ -57,7 +57,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
             409
           );
         }
-        if (await isTodayClosed(tx, tallerId)) throw new BusinessError(CASH_CLOSED_MESSAGE, 409);
+        await lockCashForMovement(tx, tallerId);
 
         const created = await tx.payment.create({
           data: { tallerId, scheduleId: id, methodId: method.id, monto, observaciones, status: "PAGADO" },

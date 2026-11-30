@@ -45,10 +45,20 @@ const snapshot = async () => {
   ]);
 };
 
+// Un cierre previo del administrador (para intentar deshacerlo) y la huella vigente (para intentar cerrar)
+const huella = async () => (await admin("GET", "/api/cash-movements/summary")).d.corte;
+await admin("POST", "/api/cash-movements/egreso", { categoria: "GASTO_OTROS", monto: 1 });
+const previo = await admin("POST", "/api/daily-closes", { corte: await huella() });
+if (previo.s !== 201) throw new Error(`no se pudo preparar el cierre previo: ${previo.s} ${JSON.stringify(previo.d)}`);
+const cierrePrevio = previo.d.id;
+await admin("POST", "/api/cash-movements/egreso", { categoria: "GASTO_OTROS", monto: 2 });
+const corteVigente = await huella();
+
 const sensitive = [
   ["cambiar la modalidad de cierre", "PATCH", "/api/taller", { modalidadCierre: "SEMANAL" }],
   ["cambiar la política de stock negativo", "PUT", "/api/stock/settings", { permitirStockNegativo: true }],
-  ["cerrar la Caja", "POST", "/api/daily-closes", { fecha: today }],
+  ["cerrar la Caja", "POST", "/api/daily-closes", { corte: corteVigente }],
+  ["deshacer el último cierre", "POST", `/api/daily-closes/${cierrePrevio}/undo`, { motivo: "no autorizado" }],
   ["anular una orden", "POST", `/api/work-orders/${toCancel}/cancel`, { motivo: "no autorizado" }],
   ["anular un pago", "POST", `/api/payments/${payment}/annul`, { motivo: "no autorizado" }],
   ["anular un movimiento de Caja", "POST", `/api/cash-movements/${loose}/reverse`, { motivo: "no autorizado" }],
@@ -95,10 +105,11 @@ const adminActions = [
   ["modificar un costo", "PUT", `/api/costs/${cost}`, costBody(150)],
   ["eliminar un costo", "DELETE", `/api/costs/${cost}`],
   ["ajustar el stock a mano", "POST", "/api/stock/adjust", { productId: product, cantidad: -1, motivo: "recuento de inventario" }],
-  ["cerrar la Caja", "POST", "/api/daily-closes", { fecha: today }],
+  ["cerrar la Caja", "POST", "/api/daily-closes", async () => ({ corte: await huella() })],
+  ["deshacer el último cierre", "POST", async () => `/api/daily-closes/${(await admin("GET", "/api/daily-closes")).d.find((c) => c.puedeDeshacer).id}/undo`, { motivo: "cerrado por error" }],
 ];
 for (const [what, method, url, body] of adminActions) {
-  r = await admin(method, url, body);
+  r = await admin(method, typeof url === "function" ? await url() : url, typeof body === "function" ? await body() : body);
   check(ok(r), `admin: ${what}`, `${r.s} ${r.d?.error ?? ""}`);
 }
 

@@ -128,7 +128,7 @@ const ACTION_LABELS: Record<string, string> = {
   PAYMENT_UPDATED: "Pago actualizado",
   CASH_MOVEMENT_RECORDED: "Movimiento de caja",
   DAILY_CLOSE_CLOSED: "Cierre de caja realizado",
-  DAILY_CLOSE_REOPENED: "Cierre de caja reabierto",
+  DAILY_CLOSE_REOPENED: "Cierre de caja deshecho",
   CLIENT_CREDIT_UPDATED: "Cuenta corriente actualizada",
   SCHEDULE_STATUS_CHANGED: "Turno actualizado",
 };

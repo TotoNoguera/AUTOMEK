@@ -5,7 +5,7 @@ import { normalizeText, phoneDigits } from "./text";
 import { buildWhatsAppLink, normalizePhoneForWhatsApp } from "./whatsapp";
 import {
   ClientSchema,
-  DailyCloseSchema,
+  CajaCierreSchema,
   GoalSchema,
   QuoteItemSchema,
   QuoteSchema,
@@ -194,7 +194,7 @@ describe("validaciones de importes, fechas y horas", () => {
   });
 
   it("cierre de caja y metas: fechas y enteros", () => {
-    expect(DailyCloseSchema.safeParse({ fecha: "2026-13-45" }).success).toBe(false);
+    expect(CajaCierreSchema.safeParse({ corte: "2026-13-45" }).success).toBe(false);
     expect(GoalSchema.safeParse({ tipo: "INGRESO_MENSUAL", objetivo: 100, mes: 1.5, anio: 2026 }).success).toBe(false);
   });
 

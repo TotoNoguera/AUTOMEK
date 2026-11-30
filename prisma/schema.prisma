@@ -15,28 +15,28 @@ datasource db {
 // ============================================================================
 
 model User {
-  id        String     @id @default(cuid())
-  email     String     @unique
-  password  String     // hashed with bcrypt
+  id        String   @id @default(cuid())
+  email     String   @unique
+  password  String // hashed with bcrypt
   name      String
-  createdAt DateTime   @default(now())
-  updatedAt DateTime   @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-  userTallers UserTaller[]
-  auditLogs   AuditLog[]
+  userTallers    UserTaller[]
+  auditLogs      AuditLog[]
   stockMovements StockMovement[]
 
   @@map("users")
 }
 
 model Taller {
-  id        String     @id @default(cuid())
+  id String @id @default(cuid())
 
-  nombre    String     // Nombre del taller
+  nombre    String // Nombre del taller
   telefono  String?
   email     String?
   direccion String?
-  logo      String?    // URL del logo
+  logo      String? // URL del logo
 
   // Stock: si es false (por defecto) no se permite que un movimiento deje el stock de un producto en negativo
   permitirStockNegativo Boolean @default(false)
@@ -44,39 +44,40 @@ model Taller {
   // Caja: cómo cierra este taller. Cambia la presentación; en ambos casos el saldo se acumula entre cierres
   modalidadCierre ModalidadCierre @default(DIARIO)
 
-  createdAt DateTime   @default(now())
-  updatedAt DateTime   @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   // Relaciones — Acceso y gestión
   userTallers UserTaller[]
 
   // Relaciones — Negocio (Fases 2-5)
-  clients     Client[]
-  quotes      Quote[]
-  workOrders  WorkOrder[]
-  schedules   Schedule[]
-  payments    Payment[]
+  clients    Client[]
+  quotes     Quote[]
+  workOrders WorkOrder[]
+  schedules  Schedule[]
+  payments   Payment[]
 
   // Relaciones — Caja y finanzas (Fase 6)
   paymentMethods PaymentMethod[]
-  cashMovements CashMovement[]
-  dailyCloses   DailyClose[]
-  clientCredits ClientCredit[]
+  cashMovements  CashMovement[]
+  dailyCloses    DailyClose[]
+  cajaInicio     CajaInicio?
+  clientCredits  ClientCredit[]
 
   // Relaciones — Técnicos (Fase 7)
   technicians Technician[]
 
   // Relaciones — Costos (Fase 8)
-  costs       Cost[]
+  costs Cost[]
 
   // Relaciones — Objetivos (Fase 7)
-  goals       Goal[]
+  goals Goal[]
 
   // Vehículos (patente única por taller)
-  vehicles    Vehicle[]
+  vehicles Vehicle[]
 
   // Auditoría
-  auditLogs   AuditLog[]
+  auditLogs AuditLog[]
 
   // Claves de repetición de operaciones
   idempotencyKeys IdempotencyKey[]
@@ -89,16 +90,16 @@ model Taller {
 }
 
 model UserTaller {
-  id        String     @id @default(cuid())
-  userId    String
-  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id     String @id @default(cuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  tallerId  String
-  taller    Taller     @relation(fields: [tallerId], references: [id], onDelete: Cascade)
+  tallerId String
+  taller   Taller @relation(fields: [tallerId], references: [id], onDelete: Cascade)
 
-  role      String     @default("admin") // admin, technician, etc. para futuro
-  createdAt DateTime   @default(now())
-  updatedAt DateTime   @updatedAt
+  role      String   @default("admin") // admin, technician, etc. para futuro
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@unique([userId, tallerId])
   @@map("user_tallers")
@@ -109,23 +110,23 @@ model UserTaller {
 // ============================================================================
 
 model Client {
-  id        String     @id @default(cuid())
-  tallerId  String
-  taller    Taller     @relation(fields: [tallerId], references: [id], onDelete: Cascade)
+  id       String @id @default(cuid())
+  tallerId String
+  taller   Taller @relation(fields: [tallerId], references: [id], onDelete: Cascade)
 
   nombre    String
   telefono  String?
   email     String?
   direccion String?
 
-  createdAt DateTime   @default(now())
-  updatedAt DateTime   @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   vehicles   Vehicle[]
   quotes     Quote[]
   workOrders WorkOrder[]
   schedules  Schedule[]
-  credit     ClientCredit?  // Saldo de cuenta corriente
+  credit     ClientCredit? // Saldo de cuenta corriente
 
   @@unique([tallerId, email])
   @@index([tallerId])
@@ -133,24 +134,24 @@ model Client {
 }
 
 model Vehicle {
-  id        String     @id @default(cuid())
-  tallerId  String
-  taller    Taller     @relation(fields: [tallerId], references: [id], onDelete: Cascade)
-  clientId  String
-  client    Client     @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  id       String @id @default(cuid())
+  tallerId String
+  taller   Taller @relation(fields: [tallerId], references: [id], onDelete: Cascade)
+  clientId String
+  client   Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
 
-  patente   String     // Patente normalizada (mayúsculas, sin espacios). Única por taller.
-  marca     String
-  modelo    String
-  anio      Int
+  patente     String // Patente normalizada (mayúsculas, sin espacios). Única por taller.
+  marca       String
+  modelo      String
+  anio        Int
   kilometraje Int?
 
-  createdAt DateTime   @default(now())
-  updatedAt DateTime   @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-  quotes    Quote[]
+  quotes     Quote[]
   workOrders WorkOrder[]
-  schedules Schedule[]
+  schedules  Schedule[]
 
   @@unique([tallerId, patente])
   @@index([clientId])
@@ -168,27 +169,27 @@ enum QuoteStatus {
 }
 
 model Quote {
-  id        String     @id @default(cuid())
-  tallerId  String
-  taller    Taller     @relation(fields: [tallerId], references: [id], onDelete: Cascade)
+  id       String @id @default(cuid())
+  tallerId String
+  taller   Taller @relation(fields: [tallerId], references: [id], onDelete: Cascade)
 
-  clientId  String
-  client    Client     @relation(fields: [clientId], references: [id])
+  clientId String
+  client   Client @relation(fields: [clientId], references: [id])
 
   vehicleId String
-  vehicle   Vehicle    @relation(fields: [vehicleId], references: [id])
+  vehicle   Vehicle @relation(fields: [vehicleId], references: [id])
 
-  status    QuoteStatus @default(PENDIENTE)
-  total     Float      @default(0)
+  status QuoteStatus @default(PENDIENTE)
+  total  Float       @default(0)
 
   observaciones String?
-  fecha     DateTime   @default(now())
+  fecha         DateTime @default(now())
 
-  createdAt DateTime   @default(now())
-  updatedAt DateTime   @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   items     QuoteItem[]
-  workOrder WorkOrder?  // Relación cuando se convierte a orden
+  workOrder WorkOrder? // Relación cuando se convierte a orden
 
   @@index([tallerId])
   @@index([status])
@@ -196,21 +197,21 @@ model Quote {
 }
 
 model QuoteItem {
-  id        String     @id @default(cuid())
-  quoteId   String
-  quote     Quote      @relation(fields: [quoteId], references: [id], onDelete: Cascade)
+  id      String @id @default(cuid())
+  quoteId String
+  quote   Quote  @relation(fields: [quoteId], references: [id], onDelete: Cascade)
 
   // Producto del inventario (opcional: los ítems de texto libre y mano de obra no lo usan)
   productId String?
-  product   Product?   @relation(fields: [productId], references: [id], onDelete: Restrict)
+  product   Product? @relation(fields: [productId], references: [id], onDelete: Restrict)
 
-  descripcion String
-  cantidad  Decimal    @default(1) @db.Decimal(12, 3)
+  descripcion    String
+  cantidad       Decimal @default(1) @db.Decimal(12, 3)
   precioUnitario Float
-  subtotal  Float      // cantidad * precioUnitario
+  subtotal       Float // cantidad * precioUnitario
 
-  createdAt DateTime   @default(now())
-  updatedAt DateTime   @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@index([productId])
   @@map("quote_items")
@@ -221,29 +222,29 @@ model QuoteItem {
 // ============================================================================
 
 enum WorkOrderStatus {
-  PRESUPUESTA    // Creada desde presupuesto sin aprobar
-  APROBADA       // Presupuesto aprobado o directa
-  EN_PROCESO     // En reparación
-  TERMINADA      // Reparación completada
-  ENTREGADA      // Entregada al cliente
+  PRESUPUESTA // Creada desde presupuesto sin aprobar
+  APROBADA // Presupuesto aprobado o directa
+  EN_PROCESO // En reparación
+  TERMINADA // Reparación completada
+  ENTREGADA // Entregada al cliente
 }
 
 model WorkOrder {
-  id        String     @id @default(cuid())
-  tallerId  String
-  taller    Taller     @relation(fields: [tallerId], references: [id], onDelete: Cascade)
+  id       String @id @default(cuid())
+  tallerId String
+  taller   Taller @relation(fields: [tallerId], references: [id], onDelete: Cascade)
 
-  clientId  String
-  client    Client     @relation(fields: [clientId], references: [id])
+  clientId String
+  client   Client @relation(fields: [clientId], references: [id])
 
   vehicleId String
-  vehicle   Vehicle    @relation(fields: [vehicleId], references: [id])
+  vehicle   Vehicle @relation(fields: [vehicleId], references: [id])
 
-  quoteId   String?    @unique
-  quote     Quote?     @relation(fields: [quoteId], references: [id])
+  quoteId String? @unique
+  quote   Quote?  @relation(fields: [quoteId], references: [id])
 
-  status    WorkOrderStatus @default(APROBADA)
-  total     Float      @default(0)
+  status WorkOrderStatus @default(APROBADA)
+  total  Float           @default(0)
 
   motivoIngreso String
   diagnostico   String?
@@ -253,18 +254,18 @@ model WorkOrder {
   anuladaAt     DateTime?
   anuladaMotivo String?
 
-  kmIngreso  Int?
-  kmEgreso   Int?
+  kmIngreso Int?
+  kmEgreso  Int?
 
-  fecha     DateTime   @default(now())
+  fecha DateTime @default(now())
 
-  createdAt DateTime   @default(now())
-  updatedAt DateTime   @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-  items           WorkOrderItem[]
-  payments        Payment[]
-  cashMovements   CashMovement[]  // Movimientos de caja asociados
-  stockMovements  StockMovement[] // Movimientos de stock asociados
+  items          WorkOrderItem[]
+  payments       Payment[]
+  cashMovements  CashMovement[] // Movimientos de caja asociados
+  stockMovements StockMovement[] // Movimientos de stock asociados
 
   @@index([tallerId])
   @@index([status])
@@ -272,21 +273,21 @@ model WorkOrder {
 }
 
 model WorkOrderItem {
-  id        String     @id @default(cuid())
+  id          String    @id @default(cuid())
   workOrderId String
-  workOrder WorkOrder  @relation(fields: [workOrderId], references: [id], onDelete: Cascade)
+  workOrder   WorkOrder @relation(fields: [workOrderId], references: [id], onDelete: Cascade)
 
   // Producto del inventario (opcional: los ítems de texto libre y mano de obra no lo usan)
   productId String?
-  product   Product?   @relation(fields: [productId], references: [id], onDelete: Restrict)
+  product   Product? @relation(fields: [productId], references: [id], onDelete: Restrict)
 
-  descripcion String
-  cantidad  Decimal    @default(1) @db.Decimal(12, 3)
+  descripcion    String
+  cantidad       Decimal @default(1) @db.Decimal(12, 3)
   precioUnitario Float
-  subtotal  Float
+  subtotal       Float
 
-  createdAt DateTime   @default(now())
-  updatedAt DateTime   @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@index([productId])
   @@map("work_order_items")
@@ -297,35 +298,35 @@ model WorkOrderItem {
 // ============================================================================
 
 enum ScheduleStatus {
-  PENDIENTE      // Turno creado, sin confirmar
-  CONFIRMADO     // Turno confirmado con cliente
-  EN_ESPERA      // Cliente sin confirmar a tiempo
-  CANCELADO      // Cancelado
-  COMPLETADO     // Convertido a orden de trabajo
+  PENDIENTE // Turno creado, sin confirmar
+  CONFIRMADO // Turno confirmado con cliente
+  EN_ESPERA // Cliente sin confirmar a tiempo
+  CANCELADO // Cancelado
+  COMPLETADO // Convertido a orden de trabajo
 }
 
 model Schedule {
-  id        String     @id @default(cuid())
-  tallerId  String
-  taller    Taller     @relation(fields: [tallerId], references: [id], onDelete: Cascade)
+  id       String @id @default(cuid())
+  tallerId String
+  taller   Taller @relation(fields: [tallerId], references: [id], onDelete: Cascade)
 
-  clientId  String
-  client    Client     @relation(fields: [clientId], references: [id])
+  clientId String
+  client   Client @relation(fields: [clientId], references: [id])
 
   vehicleId String
-  vehicle   Vehicle    @relation(fields: [vehicleId], references: [id])
+  vehicle   Vehicle @relation(fields: [vehicleId], references: [id])
 
-  fecha     DateTime
-  hora      String     // Formato HH:mm
-  motivo    String
-  status    ScheduleStatus @default(PENDIENTE)
+  fecha  DateTime
+  hora   String // Formato HH:mm
+  motivo String
+  status ScheduleStatus @default(PENDIENTE)
 
-  workOrderId String?   @unique
+  workOrderId String? @unique
 
-  payments  Payment[]  // Señas / anticipos recibidos por este turno
+  payments Payment[] // Señas / anticipos recibidos por este turno
 
-  createdAt DateTime   @default(now())
-  updatedAt DateTime   @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@unique([vehicleId, fecha, hora])
   @@index([tallerId])
@@ -351,48 +352,48 @@ enum PaymentStatus {
 }
 
 model PaymentMethod {
-  id        String     @id @default(cuid())
-  tallerId  String
-  taller    Taller     @relation(fields: [tallerId], references: [id], onDelete: Cascade)
+  id       String @id @default(cuid())
+  tallerId String
+  taller   Taller @relation(fields: [tallerId], references: [id], onDelete: Cascade)
 
-  tipo      PaymentMethodType
-  nombre    String     // "Efectivo", "Banco X", "Tarjeta Visa", etc.
+  tipo   PaymentMethodType
+  nombre String // "Efectivo", "Banco X", "Tarjeta Visa", etc.
 
-  payments  Payment[]
+  payments Payment[]
 
   @@index([tallerId])
   @@map("payment_methods")
 }
 
 model Payment {
-  id        String     @id @default(cuid())
-  tallerId  String
-  taller    Taller     @relation(fields: [tallerId], references: [id], onDelete: Cascade)
+  id       String @id @default(cuid())
+  tallerId String
+  taller   Taller @relation(fields: [tallerId], references: [id], onDelete: Cascade)
 
   // Orden que paga. Null solo en una seña de un turno que todavía no se convirtió en orden
   // (la base exige orden o turno: CHECK payments_orden_o_turno_check)
   workOrderId String?
-  workOrder WorkOrder?  @relation(fields: [workOrderId], references: [id], onDelete: Restrict)
+  workOrder   WorkOrder? @relation(fields: [workOrderId], references: [id], onDelete: Restrict)
 
   // Turno en el que se recibió el pago como seña (se conserva después de trasladarlo a la orden)
   scheduleId String?
-  schedule  Schedule?   @relation(fields: [scheduleId], references: [id], onDelete: Restrict)
+  schedule   Schedule? @relation(fields: [scheduleId], references: [id], onDelete: Restrict)
 
-  methodId  String
-  method    PaymentMethod @relation(fields: [methodId], references: [id])
+  methodId String
+  method   PaymentMethod @relation(fields: [methodId], references: [id])
 
-  monto     Float
-  status    PaymentStatus @default(PAGADO)
+  monto  Float
+  status PaymentStatus @default(PAGADO)
 
   numeroComprobante String?
-  observaciones String?
+  observaciones     String?
 
   anuladoAt     DateTime?
   anuladoMotivo String?
 
-  fecha     DateTime   @default(now())
-  createdAt DateTime   @default(now())
-  updatedAt DateTime   @updatedAt
+  fecha     DateTime @default(now())
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@index([tallerId])
   @@index([fecha])
@@ -405,8 +406,8 @@ model Payment {
 // ============================================================================
 
 enum CashMovementType {
-  INGRESO    // Cobros de órdenes
-  EGRESO     // Gastos operacionales
+  INGRESO // Cobros de órdenes
+  EGRESO // Gastos operacionales
 }
 
 enum CashMovementCategory {
@@ -434,25 +435,25 @@ enum CashMovementCategory {
 }
 
 model CashMovement {
-  id        String     @id @default(cuid())
-  tallerId  String
-  taller    Taller     @relation(fields: [tallerId], references: [id], onDelete: Cascade)
+  id       String @id @default(cuid())
+  tallerId String
+  taller   Taller @relation(fields: [tallerId], references: [id], onDelete: Cascade)
 
   tipo      CashMovementType
   categoria CashMovementCategory
 
-  monto     Float
+  monto       Float
   descripcion String?
 
   // Relación opcional a orden (si es pago de orden)
   workOrderId String?
-  workOrder WorkOrder?  @relation(fields: [workOrderId], references: [id])
+  workOrder   WorkOrder? @relation(fields: [workOrderId], references: [id])
 
   // Relación opcional a payment (si es registrado como pago)
   paymentId String?
 
   // Cliente cuya cuenta corriente afecta (pago de deuda)
-  clientId  String?
+  clientId String?
 
   // Anulación: este movimiento compensa a otro (monto negativo). Un movimiento solo puede anularse una vez.
   reversalOfId String?       @unique
@@ -460,14 +461,21 @@ model CashMovement {
   reversedBy   CashMovement? @relation("CashMovementReversal")
   motivo       String?
 
-  fecha     DateTime   @default(now())
-  createdAt DateTime   @default(now())
-  updatedAt DateTime   @updatedAt
+  // Cierre que incluye este movimiento. null = pendiente (o anterior al sistema de cierres manuales).
+  // Una sola columna: un movimiento no puede estar en dos cierres.
+  closeId String?
+  close   DailyClose? @relation(fields: [closeId], references: [id], onDelete: NoAction)
+
+  fecha     DateTime @default(now())
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@index([tallerId])
   @@index([tipo])
   @@index([categoria])
   @@index([fecha])
+  @@index([tallerId, closeId])
+  @@index([closeId])
   @@map("cash_movements")
 }
 
@@ -486,28 +494,57 @@ enum DailyCloseStatus {
   REABIERTO
 }
 
-model DailyClose {
-  id        String     @id @default(cuid())
-  tallerId  String
-  taller    Taller     @relation(fields: [tallerId], references: [id], onDelete: Cascade)
+// Punto de partida de Caja fijado para un taller: lo anterior es historial y no entra en ningún período nuevo.
+// Sin fila, el punto de partida surge de los cierres anteriores. La base no permite editarlo ni retirarlo después del
+// primer cierre manual.
+model CajaInicio {
+  tallerId      String   @id
+  taller        Taller   @relation(fields: [tallerId], references: [id], onDelete: Cascade)
+  desde         DateTime
+  motivo        String
+  autorizadoPor String
+  creadoAt      DateTime @default(now())
 
-  fecha     DateTime
+  @@map("caja_inicios")
+}
+
+model DailyClose {
+  id       String @id @default(cuid())
+  tallerId String
+  taller   Taller @relation(fields: [tallerId], references: [id], onDelete: Cascade)
+
+  fecha      DateTime
   // Primer día incluido en el cierre. null en los cierres anteriores, que cubrían solo `fecha`
   fechaDesde DateTime?
-  estado    DailyCloseStatus @default(ABIERTO)
+  estado     DailyCloseStatus @default(ABIERTO)
 
-  saldoInicial Float   @default(0)
-  totalIngresos Float  @default(0)
-  totalEgresos Float   @default(0)
-  saldoFinal Float     @default(0)
+  saldoInicial  Float @default(0)
+  totalIngresos Float @default(0)
+  totalEgresos  Float @default(0)
+  saldoFinal    Float @default(0)
 
-  notas     String?
+  notas String?
 
   closedAt  DateTime?
-  createdAt DateTime   @default(now())
-  updatedAt DateTime   @updatedAt
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
 
-  @@unique([tallerId, fecha])
+  // Cierres manuales. `numero` null = cierre anterior a este sistema (por fechas): se conserva tal como se guardó.
+  // En los cierres manuales no se usan saldoInicial ni saldoFinal (no hay saldos encadenados).
+  numero              Int?
+  totalCorrecciones   Float     @default(0)
+  cantidadMovimientos Int?
+  // Foto de los movimientos incluidos al cerrar: se conserva aunque el cierre se deshaga
+  detalle             Json?
+  cerradoPorId        String?
+  anuladoAt           DateTime?
+  anuladoPorId        String?
+  anuladoMotivo       String?
+
+  movimientos CashMovement[]
+
+  @@unique([tallerId, numero])
+  @@index([tallerId, fecha])
   @@index([tallerId])
   @@map("daily_closes")
 }
@@ -517,18 +554,18 @@ model DailyClose {
 // ============================================================================
 
 model ClientCredit {
-  id        String     @id @default(cuid())
-  tallerId  String
-  taller    Taller     @relation(fields: [tallerId], references: [id], onDelete: Cascade)
+  id       String @id @default(cuid())
+  tallerId String
+  taller   Taller @relation(fields: [tallerId], references: [id], onDelete: Cascade)
 
-  clientId  String     @unique
-  client    Client     @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  clientId String @unique
+  client   Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
 
-  saldo     Float      @default(0)      // Saldo actual (positivo = a favor de cliente, negativo = debe)
-  creditLimit Float?                    // Límite de crédito opcional
+  saldo       Float  @default(0) // Saldo actual (positivo = a favor de cliente, negativo = debe)
+  creditLimit Float? // Límite de crédito opcional
 
-  updatedAt DateTime   @updatedAt
-  createdAt DateTime   @default(now())
+  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now())
 
   @@unique([tallerId, clientId])
   @@index([tallerId])
@@ -540,18 +577,18 @@ model ClientCredit {
 // ============================================================================
 
 model Technician {
-  id        String     @id @default(cuid())
-  tallerId  String
-  taller    Taller     @relation(fields: [tallerId], references: [id], onDelete: Cascade)
+  id       String @id @default(cuid())
+  tallerId String
+  taller   Taller @relation(fields: [tallerId], references: [id], onDelete: Cascade)
 
-  nombre    String
-  email     String?
-  telefono  String?
+  nombre       String
+  email        String?
+  telefono     String?
   especialidad String?
-  activo    Boolean    @default(true)
+  activo       Boolean @default(true)
 
-  createdAt DateTime   @default(now())
-  updatedAt DateTime   @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@index([tallerId])
   @@map("technicians")
@@ -567,22 +604,22 @@ enum CostTypeEnum {
 }
 
 model Cost {
-  id        String     @id @default(cuid())
-  tallerId  String
-  taller    Taller     @relation(fields: [tallerId], references: [id], onDelete: Cascade)
+  id       String @id @default(cuid())
+  tallerId String
+  taller   Taller @relation(fields: [tallerId], references: [id], onDelete: Cascade)
 
-  tipo      CostTypeEnum
-  categoria String     // MATERIA_PRIMA, MANO_OBRA, SERVICIOS, etc.
+  tipo        CostTypeEnum
+  categoria   String // MATERIA_PRIMA, MANO_OBRA, SERVICIOS, etc.
   descripcion String
 
-  monto     Float
-  mes       Int        // 1-12
-  anio      Int
+  monto Float
+  mes   Int // 1-12
+  anio  Int
 
-  workOrderId String?   // Opcional, si es costo de una orden específica
+  workOrderId String? // Opcional, si es costo de una orden específica
 
-  createdAt DateTime   @default(now())
-  updatedAt DateTime   @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@index([tallerId])
   @@index([tipo])
@@ -607,22 +644,22 @@ enum GoalStatus {
 }
 
 model Goal {
-  id        String     @id @default(cuid())
-  tallerId  String
-  taller    Taller     @relation(fields: [tallerId], references: [id], onDelete: Cascade)
+  id       String @id @default(cuid())
+  tallerId String
+  taller   Taller @relation(fields: [tallerId], references: [id], onDelete: Cascade)
 
   tipo      GoalType
-  objetivo  Float      // Valor objetivo
-  alcanzado Float      @default(0)
+  objetivo  Float // Valor objetivo
+  alcanzado Float    @default(0)
 
-  mes       Int        // 1-12
-  anio      Int
+  mes  Int // 1-12
+  anio Int
 
-  estado    GoalStatus @default(EN_PROGRESO)
-  notas     String?
+  estado GoalStatus @default(EN_PROGRESO)
+  notas  String?
 
-  createdAt DateTime   @default(now())
-  updatedAt DateTime   @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@unique([tallerId, tipo, mes, anio])
   @@index([tallerId])
@@ -681,25 +718,25 @@ enum AuditAction {
 }
 
 model AuditLog {
-  id        String     @id @default(cuid())
-  tallerId  String
-  taller    Taller     @relation(fields: [tallerId], references: [id], onDelete: Cascade)
+  id       String @id @default(cuid())
+  tallerId String
+  taller   Taller @relation(fields: [tallerId], references: [id], onDelete: Cascade)
 
   // Usuario autenticado que ejecutó la acción (siempre derivado de la sesión del servidor). Null en registros históricos.
-  userId    String?
-  user      User?      @relation(fields: [userId], references: [id], onDelete: SetNull)
+  userId String?
+  user   User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
 
-  accion    AuditAction
-  entityType String     // QUOTE, WORK_ORDER, PAYMENT, CASH_MOVEMENT, etc.
-  entityId  String
+  accion     AuditAction
+  entityType String // QUOTE, WORK_ORDER, PAYMENT, CASH_MOVEMENT, etc.
+  entityId   String
 
-  oldValue  String?    // JSON string del valor anterior
-  newValue  String?    // JSON string del valor nuevo
+  oldValue String? // JSON string del valor anterior
+  newValue String? // JSON string del valor nuevo
 
   descripcion String?
 
-  timestamp DateTime   @default(now())
-  createdAt DateTime   @default(now())
+  timestamp DateTime @default(now())
+  createdAt DateTime @default(now())
 
   @@index([tallerId])
   @@index([timestamp])
@@ -722,36 +759,36 @@ enum ProductUnit {
 }
 
 enum StockMovementType {
-  ENTRADA_COMPRA  // Compra / ingreso de mercadería (cantidad > 0)
-  SALIDA_ORDEN    // Consumo por una orden de trabajo (cantidad < 0, requiere orden)
-  AJUSTE          // Corrección manual con motivo (cantidad con signo)
-  DEVOLUCION      // Devolución explícita de una orden (cantidad > 0, requiere orden y motivo)
-  ANULACION       // Reservado para anular un movimiento puntual (sin uso en esta etapa)
+  ENTRADA_COMPRA // Compra / ingreso de mercadería (cantidad > 0)
+  SALIDA_ORDEN // Consumo por una orden de trabajo (cantidad < 0, requiere orden)
+  AJUSTE // Corrección manual con motivo (cantidad con signo)
+  DEVOLUCION // Devolución explícita de una orden (cantidad > 0, requiere orden y motivo)
+  ANULACION // Reservado para anular un movimiento puntual (sin uso en esta etapa)
 }
 
 model Product {
-  id        String     @id @default(cuid())
-  tallerId  String
-  taller    Taller     @relation(fields: [tallerId], references: [id], onDelete: Restrict)
+  id       String @id @default(cuid())
+  tallerId String
+  taller   Taller @relation(fields: [tallerId], references: [id], onDelete: Restrict)
 
   nombre    String
-  sku       String?    // Único por taller cuando está cargado
+  sku       String? // Único por taller cuando está cargado
   categoria String?
   unidad    ProductUnit @default(UNIDAD)
 
-  costo       Float    @default(0)
-  precioVenta Float    @default(0)
+  costo       Float @default(0)
+  precioVenta Float @default(0)
 
   // Valor derivado: solo lo modifica el trigger de stock_movements (nunca la aplicación directamente)
-  stockActual Decimal  @default(0) @db.Decimal(12, 3)
-  stockMinimo Decimal  @default(0) @db.Decimal(12, 3)
+  stockActual Decimal @default(0) @db.Decimal(12, 3)
+  stockMinimo Decimal @default(0) @db.Decimal(12, 3)
 
-  activo    Boolean    @default(true) // Los productos no se borran: se desactivan
-  createdAt DateTime   @default(now())
-  updatedAt DateTime   @updatedAt
+  activo    Boolean  @default(true) // Los productos no se borran: se desactivan
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-  movements     StockMovement[]
-  quoteItems    QuoteItem[]
+  movements      StockMovement[]
+  quoteItems     QuoteItem[]
   workOrderItems WorkOrderItem[]
 
   @@unique([tallerId, sku])
@@ -764,30 +801,30 @@ model Product {
 // Libro de movimientos: fuente de verdad e inmutable (los triggers rechazan UPDATE y DELETE).
 // Las correcciones se hacen siempre con un movimiento nuevo.
 model StockMovement {
-  id        String     @id @default(cuid())
+  id String @id @default(cuid())
 
-  tallerId  String
-  taller    Taller     @relation(fields: [tallerId], references: [id], onDelete: Restrict)
+  tallerId String
+  taller   Taller @relation(fields: [tallerId], references: [id], onDelete: Restrict)
 
   productId String
   // Clave compuesta (productId, tallerId): el producto debe pertenecer al mismo taller que el movimiento
-  product   Product    @relation(fields: [productId, tallerId], references: [id, tallerId], onDelete: Restrict, onUpdate: Restrict)
+  product   Product @relation(fields: [productId, tallerId], references: [id, tallerId], onDelete: Restrict, onUpdate: Restrict)
 
   workOrderId String?
   workOrder   WorkOrder? @relation(fields: [workOrderId], references: [id], onDelete: Restrict, onUpdate: Restrict)
 
-  tipo      StockMovementType
-  cantidad  Decimal    @db.Decimal(12, 3) // Con signo: entra (+) o sale (-)
+  tipo          StockMovementType
+  cantidad      Decimal           @db.Decimal(12, 3) // Con signo: entra (+) o sale (-)
   costoUnitario Float?
-  motivo    String?
+  motivo        String?
 
   // Stock del producto inmediatamente después de este movimiento (lo completa el trigger)
   stockResultante Decimal @default(0) @db.Decimal(12, 3)
 
-  userId    String     // Usuario autenticado que ejecutó la operación (siempre de la sesión del servidor)
-  user      User       @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  userId String // Usuario autenticado que ejecutó la operación (siempre de la sesión del servidor)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
 
-  createdAt DateTime   @default(now())
+  createdAt DateTime @default(now())
 
   @@index([tallerId, productId, createdAt])
   @@index([workOrderId, productId])

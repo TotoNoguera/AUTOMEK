@@ -1,6 +1,6 @@
 import { auth } from "@/lib/auth";
 import { unauthorizedResponse, noTallerResponse, validationErrorResponse, prismaCode } from "@/lib/api";
-import { BusinessError, CASH_CLOSED_MESSAGE, isTodayClosed, lockClient, lockWorkOrder } from "@/lib/cash";
+import { BusinessError, lockCashForMovement, lockClient, lockWorkOrder } from "@/lib/cash";
 import { db } from "@/lib/db";
 import { pendingAmount, round2 } from "@/lib/money";
 import { CashMovementIngresoSchema } from "@/lib/validations";
@@ -57,10 +57,8 @@ export async function POST(request: NextRequest) {
 
     try {
       return await runIdempotent({ request, tallerId, body, status: 201 }, async (tx) => {
-        // Un cargo a cuenta corriente no mueve caja; cualquier otro ingreso sí y no puede ir a un día cerrado.
-        if (!isCuentaCorriente && (await isTodayClosed(tx, tallerId))) {
-          throw new BusinessError(CASH_CLOSED_MESSAGE, 409);
-        }
+        // Un cargo a cuenta corriente no mueve caja; cualquier otro ingreso sí y no puede registrarse durante un cierre.
+        if (!isCuentaCorriente) await lockCashForMovement(tx, tallerId);
 
         let workOrder = null;
         if (workOrderId) {

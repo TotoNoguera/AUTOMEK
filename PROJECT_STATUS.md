@@ -1542,11 +1542,11 @@ Se inventarió la base completa antes de tocar nada (11 usuarios totales) y se h
 - `Taller Juan`, `Taller Test 2`, `Test Taller`, `Taller B`, `Taller C`, `Taller D`, `Taller E` — residuos de sesiones de aislamiento multi-taller de fases anteriores (todas con emails `@test.com`).
 
 **Quedaron 3 usuarios en la base** (verificado post-borrado):
-- `tominoguera12@gmail.com` → "Taller TOTO" — la cuenta real del usuario. **No se tocó.**
-- `ASDD@GMAIL.COM` → "TOTO" — cuenta no reconocida como DEMO ni como la del usuario. **No se borró** (no encaja en "datos DEMO/smoke test" literalmente; requiere decisión del usuario).
-- `nicolasalvarez200781@gmail.com` → "MT Mecánica" — cuenta de un tercero real, aparentemente autorregistrada antes de que se cerrara el registro público. **No se borró**, mismo motivo.
+- `[correo omitido]` → "Taller TOTO" — la cuenta real del usuario. **No se tocó.**
+- `[correo omitido]` → "TOTO" — cuenta no reconocida como DEMO ni como la del usuario. **No se borró** (no encaja en "datos DEMO/smoke test" literalmente; requiere decisión del usuario).
+- `[correo omitido]` → "MT Mecánica" — cuenta de un tercero real, aparentemente autorregistrada antes de que se cerrara el registro público. **No se borró**, mismo motivo.
 
-⚠️ **Acción pendiente del usuario**: decidir qué hacer con estas dos cuentas (`ASDD@GMAIL.COM` y `nicolasalvarez200781@gmail.com`) antes de la entrega — mantenerlas, contactarlas, o pedir que se eliminen explícitamente.
+⚠️ **Acción pendiente del usuario**: decidir qué hacer con estas dos cuentas (`[correo omitido]` y `[correo omitido]`) antes de la entrega — mantenerlas, contactarlas, o pedir que se eliminen explícitamente.
 
 ### 3. Autenticación, autorización y aislamiento de datos
 - Revisión focalizada de los 33 archivos `app/api/**/route.ts` (vía agente de exploración de solo lectura): todas las rutas `[id]` verifican `tallerId` contra la sesión antes de leer/escribir/borrar (patrón IDOR-safe consistente).
@@ -1600,7 +1600,7 @@ No se tocó Prisma, el schema, ni la arquitectura. No se agregaron funcionalidad
 - Inventario completo de usuarios/tallers post-limpieza (solo quedan 3 cuentas).
 
 **Pendiente:**
-- Decisión del usuario sobre las 2 cuentas de terceros no identificadas (`ASDD@GMAIL.COM`/"TOTO" y `nicolasalvarez200781@gmail.com`/"MT Mecánica").
+- Decisión del usuario sobre las 2 cuentas de terceros no identificadas (`[correo omitido]`/"TOTO" y `[correo omitido]`/"MT Mecánica").
 - Prueba manual end-to-end del flujo completo (cliente→vehículo→presupuesto→OT→agenda→cobro→caja→cuenta corriente→costos→historial) en navegador real — no se pudo hacer en esta sesión por el entorno de preview compartido con otro proyecto; recomendado antes de la entrega.
 - Confirmar que `NEXTAUTH_SECRET`/`DATABASE_URL` en Vercel siguen siendo correctos (pendiente desde Fase 9, no revisado en esta sesión).
 - Commit y deploy de estos cambios — **no realizado a propósito**, a la espera de aprobación del usuario.

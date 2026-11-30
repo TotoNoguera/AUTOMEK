@@ -1,7 +1,7 @@
 import { auth } from "@/lib/auth";
 import { unauthorizedResponse, noTallerResponse, validationErrorResponse } from "@/lib/api";
 import { db } from "@/lib/db";
-import { BusinessError, CASH_CLOSED_MESSAGE, isTodayClosed } from "@/lib/cash";
+import { BusinessError, lockCashForMovement } from "@/lib/cash";
 import { CashMovementEgresoSchema } from "@/lib/validations";
 import { NextRequest, NextResponse } from "next/server";
 import { runIdempotent } from "@/lib/idempotency";
@@ -30,9 +30,7 @@ export async function POST(request: NextRequest) {
 
     try {
       return await runIdempotent({ request, tallerId: userTaller.tallerId, body, status: 201 }, async (tx) => {
-        if (await isTodayClosed(tx, userTaller.tallerId)) {
-          throw new BusinessError(CASH_CLOSED_MESSAGE, 409);
-        }
+        await lockCashForMovement(tx, userTaller.tallerId);
         const created = await tx.cashMovement.create({
           data: {
             tallerId: userTaller.tallerId,

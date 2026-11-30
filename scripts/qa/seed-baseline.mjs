@@ -88,8 +88,8 @@ r = await B("POST", "/api/work-orders", { clientId: ids.b1, vehicleId: ids.bv1, 
 r = await B("GET", "/api/payment-methods"); const bEf = r.d.find((m) => m.tipo === "EFECTIVO").id;
 r = await B("POST", "/api/cash-movements/ingreso", { workOrderId: ids.bw1, methodId: bEf, monto: 12000 }); check(r.s === 201, "Beta: pago", r.s);
 r = await B("POST", "/api/cash-movements/egreso", { categoria: "GASTO_OTROS", monto: 2000 }); check(r.s === 201, "Beta: egreso", r.s);
-r = await B("POST", "/api/daily-closes", { fecha: todayAR(), notas: "Cierre QA" }); check(r.s === 201, "Beta: cierre de la caja de hoy", r.s);
-r = await B("POST", "/api/cash-movements/egreso", { categoria: "GASTO_OTROS", monto: 100 }); check(r.s === 409, "Beta: movimiento en día cerrado -> 409", r.s);
+r = await B("POST", "/api/daily-closes", { corte: (await B("GET", "/api/cash-movements/summary")).d.corte, notas: "Cierre QA" }); check(r.s === 201, "Beta: cierre de Caja", r.s);
+r = await B("POST", "/api/cash-movements/egreso", { categoria: "GASTO_OTROS", monto: 100 }); check(r.s === 201, "Beta: movimiento después de cerrar -> 201", r.s);
 
 section("Aislamiento entre talleres");
 for (const [name, p] of [["cliente", `/api/clients/${ids.c1}`], ["vehículo", `/api/vehicles/${ids.v1}`], ["presupuesto", `/api/quotes/${ids.q1}`], ["orden", `/api/work-orders/${ids.w1}`]]) {

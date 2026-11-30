@@ -1,16 +1,12 @@
 import { auth } from "@/lib/auth";
 import { unauthorizedResponse, noTallerResponse } from "@/lib/api";
+import { totalesCaja } from "@/lib/caja";
+import { etapaDeCaja, huellaPendiente, movimientosPendientes, proximoNumero, ultimoCierreVigente, vistaMovimiento } from "@/lib/caja-db";
 import { db } from "@/lib/db";
-import { dateOnly } from "@/lib/balance";
-import { cashSummary } from "@/lib/cash-balance";
-import { isValidDateString, todayAR } from "@/lib/dates";
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 
-/**
- * Resumen de Caja de un día (hoy si no se indica `fecha`): tarjetas del día, período abierto que se cerraría con esa
- * fecha, último cierre y modalidad del taller.
- */
-export async function GET(request: NextRequest) {
+/** Caja ahora: último cierre y todo lo pendiente de cerrar, con la huella que se envía al confirmar el cierre. */
+export async function GET() {
   try {
     const session = await auth();
     if (!session?.user) {
@@ -25,32 +21,24 @@ export async function GET(request: NextRequest) {
     }
     const tallerId = userTaller.tallerId;
 
-    const hoy = todayAR();
-    const fecha = new URL(request.url).searchParams.get("fecha") ?? hoy;
-    if (!isValidDateString(fecha)) {
-      return NextResponse.json({ error: "Los filtros indicados no son válidos." }, { status: 400 });
-    }
-
-    // Una sola foto de la base: el último cierre y los movimientos no pueden quedar desfasados entre sí
+    // Una sola foto de la base: totales, lista y huella no pueden quedar desfasados entre sí
     const data = await db.$transaction(
       async (tx) => {
-        const taller = await tx.taller.findUniqueOrThrow({ where: { id: tallerId }, select: { modalidadCierre: true } });
-        const lastClose = await tx.dailyClose.findFirst({ where: { tallerId }, orderBy: { fecha: "desc" }, select: { fecha: true } });
-        const todayClose = await tx.dailyClose.findUnique({
-          where: { tallerId_fecha: { tallerId, fecha: new Date(`${hoy}T00:00:00.000Z`) } },
-          select: { id: true },
-        });
+        const pendientes = await movimientosPendientes(tx, tallerId);
+        const numero = await proximoNumero(tx, tallerId);
         return {
-          modalidad: taller.modalidadCierre,
-          ultimoCierre: lastClose ? dateOnly(lastClose.fecha) : null,
-          hoyCerrado: todayClose !== null,
-          ...(await cashSummary(tx, tallerId, fecha)),
+          ultimoCierre: await ultimoCierreVigente(tx, tallerId),
+          etapa: await etapaDeCaja(tx, tallerId),
+          ...totalesCaja(pendientes),
+          registros: pendientes.length,
+          corte: huellaPendiente(numero, pendientes.map((m) => m.id)),
+          movimientos: pendientes.map(vistaMovimiento),
         };
       },
       { isolationLevel: "RepeatableRead", timeout: 30000, maxWait: 20000 }
     );
 
-    return NextResponse.json({ fecha, hoy, ...data }, { status: 200 });
+    return NextResponse.json({ ...data, puedeCerrar: userTaller.role === "admin" }, { status: 200 });
   } catch (error) {
     console.error("CashSummary GET error:", error);
     return NextResponse.json(

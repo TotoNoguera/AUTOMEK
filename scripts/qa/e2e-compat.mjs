@@ -72,10 +72,12 @@ r = await A("POST", `/api/clients/${c2}/credit/payment`, { monto: 5000 }); check
 r = await A("POST", "/api/schedules", { clientId: c1, vehicleId: v1, fecha: todayAR(), hora: "15:00", motivo: "Compat" }); check(r.s === 201, "crear turno", r.s);
 r = await A("POST", `/api/schedules/${r.d?.id}/to-work-order`, { motivoIngreso: "Compat turno", items: items(["Revisión", 1, 7000]) }); check(r.s === 201, "turno -> orden", r.s);
 
-section("C) Caja cerrada, aislamiento y fracciones");
-const beta = await db.userTaller.findFirst({ where: { user: { email: "qa-beta@example.invalid" } } });
-const bClose = await db.dailyClose.findFirst({ where: { tallerId: beta.tallerId, fecha: new Date(`${todayAR()}T00:00:00.000Z`) } });
-if (bClose) { r = await B("POST", "/api/cash-movements/egreso", { categoria: "GASTO_OTROS", monto: 10 }); check(r.s === 409, "la caja cerrada de Beta sigue bloqueando los movimientos de hoy -> 409", r.s); }
+section("C) Caja después de cerrar, aislamiento y fracciones");
+// Beta cierra su Caja y sigue trabajando el mismo día: lo nuevo queda pendiente, sin esperar a mañana
+const pendienteBeta = async () => (await B("GET", "/api/cash-movements/summary")).d;
+await B("POST", "/api/cash-movements/egreso", { categoria: "GASTO_OTROS", monto: 10 });
+r = await B("POST", "/api/daily-closes", { corte: (await pendienteBeta()).corte }); check(r.s === 201, "Beta cierra su Caja", `${r.s} ${r.d?.error ?? ""}`);
+r = await B("POST", "/api/cash-movements/egreso", { categoria: "GASTO_OTROS", monto: 10 }); check(r.s === 201 && (await pendienteBeta()).registros === 1, "después de cerrar se sigue cargando hoy y queda solo lo nuevo pendiente", r.s);
 r = await B("GET", `/api/work-orders/${wid}`); check(r.s === 404, "Beta no ve la orden de Alfa -> 404", r.s);
 if (oldQuote) { r = await B("GET", `/api/quotes/${oldQuote.id}`); check(r.s === 404, "Beta no ve presupuestos de Alfa -> 404", r.s); }
 r = await A("POST", "/api/quotes", { clientId: c1, vehicleId: v1, items: items([`Fracción ${SUF}`, 1.5, 1000]) });
