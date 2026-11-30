@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { monthRangeAR, shiftMonth, yearMonthAR } from "@/lib/dates";
 import { round2 } from "@/lib/money";
 import { NextResponse } from "next/server";
+import { summarizeCashExpenses } from "@/lib/profit-report";
 
 export async function GET() {
   try {
@@ -28,23 +29,31 @@ export async function GET() {
       costos: number;
       costosFijos: number;
       costosVariables: number;
-      margen: number;
+      resultadoCostos: number;
+      egresosCaja: number;
+      egresosPorGrupo: Record<string, number>;
+      flujoCaja: number;
     }> = [];
+    let egresosPorCategoriaMesActual: Record<string, number> = {};
 
     for (let i = 5; i >= 0; i--) {
       const { year: anio, month: mes } = shiftMonth(now.year, now.month, -i);
       const { start: mStart, end: mEnd } = monthRangeAR(anio, mes);
 
-      const [movements, costs] = await Promise.all([
+      const [cash, costs] = await Promise.all([
         db.cashMovement.findMany({
-          where: { tallerId, tipo: "INGRESO", fecha: { gte: mStart, lt: mEnd } },
+          where: { tallerId, fecha: { gte: mStart, lt: mEnd } },
+          include: { reversalOf: { select: { categoria: true } } },
         }),
         db.cost.findMany({
           where: { tallerId, mes, anio },
         }),
       ]);
 
-      const ingresos = round2(movements.reduce((s, m) => s + m.monto, 0));
+      // Dinero realmente cobrado: un cargo a cuenta corriente no genera movimiento y una anulación resta
+      const ingresos = round2(cash.filter((m) => m.tipo === "INGRESO").reduce((s, m) => s + m.monto, 0));
+      const egresos = summarizeCashExpenses(cash.filter((m) => m.tipo === "EGRESO"));
+      if (i === 0) egresosPorCategoriaMesActual = egresos.categorias;
       const costosFijos = round2(costs.filter((c) => c.tipo === "FIJO").reduce((s, c) => s + c.monto, 0));
       const costosVariables = round2(
         costs.filter((c) => c.tipo === "VARIABLE").reduce((s, c) => s + c.monto, 0)
@@ -58,7 +67,10 @@ export async function GET() {
         costos: costosTotal,
         costosFijos,
         costosVariables,
-        margen: round2(ingresos - costosTotal),
+        resultadoCostos: round2(ingresos - costosTotal),
+        egresosCaja: egresos.total,
+        egresosPorGrupo: egresos.grupos,
+        flujoCaja: round2(ingresos - egresos.total),
       });
     }
 
@@ -76,6 +88,7 @@ export async function GET() {
     return NextResponse.json(
       {
         monthlyData,
+        egresosPorCategoriaMesActual: Object.entries(egresosPorCategoriaMesActual).map(([categoria, monto]) => ({ categoria, monto })),
         costosPorCategoriaMesActual: Array.from(porCategoria.entries()).map(
           ([categoria, monto]) => ({ categoria, monto })
         ),

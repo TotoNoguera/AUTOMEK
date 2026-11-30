@@ -1,5 +1,5 @@
 import { auth } from "@/lib/auth";
-import { unauthorizedResponse, noTallerResponse, validationErrorResponse } from "@/lib/api";
+import { adminOnlyResponse, unauthorizedResponse, noTallerResponse, validationErrorResponse } from "@/lib/api";
 import { db } from "@/lib/db";
 import { lockCashForClose } from "@/lib/cash";
 import { cashSummary } from "@/lib/cash-balance";
@@ -49,6 +49,8 @@ export async function POST(request: NextRequest) {
     if (!userTaller) {
       return noTallerResponse();
     }
+    const forbidden = adminOnlyResponse(userTaller);
+    if (forbidden) return forbidden;
 
     const body = await request.json();
     const validation = DailyCloseSchema.safeParse(body);

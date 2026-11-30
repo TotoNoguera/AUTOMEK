@@ -9,6 +9,7 @@ import { Input, Label, Select } from "@/components/ui/Input";
 import { Modal } from "@/components/ui/Modal";
 import { useSubmitGuard } from "@/lib/useSubmitGuard";
 import { formatQuantity, PRODUCT_UNIT_OPTIONS } from "@/lib/units";
+import { REPLAYED_MESSAGE, UNCERTAIN_MESSAGE, sendOnce, wasReplayed } from "@/lib/idempotent-fetch";
 
 export interface ProductRow {
   id: string;
@@ -26,15 +27,18 @@ export interface ProductRow {
   stockBajo: boolean;
 }
 
-async function send(url: string, method: string, body: unknown): Promise<{ ok: boolean; data: { error?: string } & Record<string, unknown> }> {
-  const response = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+async function send(url: string, method: string, body: unknown): Promise<{ ok: boolean; replayed: boolean; data: { error?: string } & Record<string, unknown> }> {
+  // Las compras y los ajustes mueven stock: se envían de forma que un reintento no los duplique
+  const response = url.startsWith("/api/stock/")
+    ? await sendOnce(url, body)
+    : await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   let data: { error?: string } & Record<string, unknown> = {};
   try {
     data = await response.json();
   } catch {
     // sin cuerpo
   }
-  return { ok: response.ok, data };
+  return { ok: response.ok, replayed: wasReplayed(response), data };
 }
 
 const num = (value: string) => (value.trim() === "" ? undefined : Number(value.replace(",", ".")));
@@ -177,13 +181,13 @@ export function PurchaseModal({ open, onClose, product, onDone }: { open: boolea
 
   async function submit() {
     try {
-      const { ok, data } = await send("/api/stock/purchase", "POST", { productId: product!.id, cantidad: cant, costoUnitario: parseMoney(costo) ?? undefined, motivo: motivo || undefined });
+      const { ok, replayed, data } = await send("/api/stock/purchase", "POST", { productId: product!.id, cantidad: cant, costoUnitario: parseMoney(costo) ?? undefined, motivo: motivo || undefined });
       if (!ok) return showToast(`Error: ${data.error}`, "error");
-      showToast("Compra registrada: el stock se actualizó", "success");
+      showToast(replayed ? REPLAYED_MESSAGE : "Compra registrada: el stock se actualizó", replayed ? "info" : "success");
       onDone();
       onClose();
     } catch {
-      showToast("Error registrando la compra", "error");
+      showToast(UNCERTAIN_MESSAGE, "error");
     }
   }
 
@@ -237,13 +241,13 @@ export function AdjustModal({ open, onClose, product, onDone }: { open: boolean;
 
   async function submit() {
     try {
-      const { ok, data } = await send("/api/stock/adjust", "POST", { productId: product!.id, cantidad: delta, motivo });
+      const { ok, replayed, data } = await send("/api/stock/adjust", "POST", { productId: product!.id, cantidad: delta, motivo });
       if (!ok) return showToast(`Error: ${data.error}`, "error");
-      showToast("Ajuste registrado", "success");
+      showToast(replayed ? REPLAYED_MESSAGE : "Ajuste registrado", replayed ? "info" : "success");
       onDone();
       onClose();
     } catch {
-      showToast("Error registrando el ajuste", "error");
+      showToast(UNCERTAIN_MESSAGE, "error");
     }
   }
 

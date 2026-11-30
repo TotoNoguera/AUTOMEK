@@ -180,7 +180,7 @@ export default function TechniciansPage() {
           <EmptyState icon={UserCog} title="No hay técnicos registrados" />
         </Card>
       ) : (
-        <Table>
+        <Table stickyActions>
           <Thead>
             <tr>
               <Th>Nombre</Th>

@@ -267,6 +267,12 @@ export const DailyCloseSchema = z.object({
   notas: optionalText("Notas", 500),
 });
 
+export const WorkOrderCancelSchema = z.object({
+  motivo: requiredText("Motivo", 3, 200),
+  // Confirmación explícita de que los repuestos descontados no se usaron y vuelven al stock
+  devolverStock: z.boolean().optional(),
+});
+
 export const TallerCajaSchema = z.object({
   modalidadCierre: z.enum(["DIARIO", "SEMANAL"], { required_error: "Elegí la modalidad de cierre" }),
 });

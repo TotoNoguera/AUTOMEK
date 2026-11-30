@@ -1,5 +1,5 @@
 import { auth } from "@/lib/auth";
-import { noTallerResponse, serviceErrorResponse, unauthorizedResponse, validationErrorResponse } from "@/lib/api";
+import { adminOnlyResponse, noTallerResponse, serviceErrorResponse, unauthorizedResponse, validationErrorResponse } from "@/lib/api";
 import { db } from "@/lib/db";
 import { setNegativeStockPolicy } from "@/lib/stock";
 import { StockSettingsSchema } from "@/lib/validations";
@@ -27,6 +27,8 @@ export async function PUT(request: NextRequest) {
     if (!session?.user) return unauthorizedResponse();
     const userTaller = await db.userTaller.findFirst({ where: { userId: session.user.id } });
     if (!userTaller) return noTallerResponse();
+    const forbidden = adminOnlyResponse(userTaller);
+    if (forbidden) return forbidden;
 
     const validation = StockSettingsSchema.safeParse(await request.json());
     if (!validation.success) return validationErrorResponse(validation.error);

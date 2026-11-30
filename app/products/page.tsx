@@ -190,7 +190,7 @@ function ProductsContent() {
           />
         </Card>
       ) : (
-        <Table>
+        <Table stickyActions>
           <Thead>
             <tr>
               <Th>Producto</Th>

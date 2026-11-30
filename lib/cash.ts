@@ -26,6 +26,11 @@ export async function lockSchedule(tx: Tx, id: string) {
   await tx.$queryRaw(Prisma.sql`SELECT "id" FROM ${tableRef("schedules")} WHERE "id" = ${id} FOR UPDATE`);
 }
 
+/** Bloquea la fila del presupuesto: serializa su edición con la conversión en orden. */
+export async function lockQuote(tx: Tx, id: string) {
+  await tx.$queryRaw(Prisma.sql`SELECT "id" FROM ${tableRef("quotes")} WHERE "id" = ${id} FOR UPDATE`);
+}
+
 /** Bloquea la fila del cliente: serializa cambios simultáneos de su cuenta corriente. */
 export async function lockClient(tx: Tx, id: string) {
   await tx.$queryRaw(Prisma.sql`SELECT "id" FROM ${tableRef("clients")} WHERE "id" = ${id} FOR UPDATE`);

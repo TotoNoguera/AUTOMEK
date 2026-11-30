@@ -5,6 +5,8 @@ import { db } from "@/lib/db";
 import { pendingAmount, round2 } from "@/lib/money";
 import { CashMovementIngresoSchema } from "@/lib/validations";
 import { NextRequest, NextResponse } from "next/server";
+import { runIdempotent } from "@/lib/idempotency";
+import { assertNotCancelled } from "@/lib/orders";
 
 const fmt = (n: number) => n.toFixed(2);
 
@@ -54,7 +56,7 @@ export async function POST(request: NextRequest) {
     const categoria = workOrderId ? "PAGO_ORDEN" : "ANTICIPO";
 
     try {
-      const result = await db.$transaction(async (tx) => {
+      return await runIdempotent({ request, tallerId, body, status: 201 }, async (tx) => {
         // Un cargo a cuenta corriente no mueve caja; cualquier otro ingreso sí y no puede ir a un día cerrado.
         if (!isCuentaCorriente && (await isTodayClosed(tx, tallerId))) {
           throw new BusinessError(CASH_CLOSED_MESSAGE, 409);
@@ -68,6 +70,9 @@ export async function POST(request: NextRequest) {
             where: { id: workOrderId },
             include: { payments: true },
           });
+
+          // Una orden anulada no admite cobros ni cargos (se verifica con la orden bloqueada)
+          assertNotCancelled(workOrder);
 
           const pendiente = pendingAmount(workOrder.total, workOrder.payments);
           if (pendiente <= 0.004) {
@@ -171,9 +176,7 @@ tallerId,
         }
 
         return movement;
-      }, { timeout: 30000, maxWait: 20000 });
-
-      return NextResponse.json(result, { status: 201 });
+      });
     } catch (err) {
       if (err instanceof BusinessError) {
         return NextResponse.json({ error: err.message }, { status: err.status });

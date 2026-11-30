@@ -326,7 +326,7 @@ export default function ClientsPage() {
           />
         </Card>
       ) : (
-        <Table>
+        <Table stickyActions>
           <Thead>
             <tr>
               <Th>Nombre</Th>

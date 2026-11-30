@@ -21,6 +21,7 @@ import { EmptyState, Skeleton } from "@/components/ui/EmptyState";
 import { QuickAddVehicle, type QuickVehicle } from "@/components/common/QuickAddVehicle";
 import { formatDateAR } from "@/lib/dates";
 import { KM_ERROR, parseKm } from "@/lib/km";
+import { REPLAYED_MESSAGE, UNCERTAIN_MESSAGE, sendOnce, wasReplayed } from "@/lib/idempotent-fetch";
 
 interface WorkOrder {
   id: string;
@@ -30,6 +31,7 @@ interface WorkOrder {
   motivoIngreso: string;
   client: { id: string; nombre: string };
   vehicle: { id: string; patente: string };
+  anuladaAt?: string | null;
 }
 
 interface Client {
@@ -169,10 +171,7 @@ export default function WorkOrdersPage() {
       return;
     }
     try {
-      const response = await fetch("/api/work-orders", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
+      const response = await sendOnce("/api/work-orders", {
           clientId: selectedClientId,
           vehicleId: selectedVehicleId,
           motivoIngreso,
@@ -185,8 +184,7 @@ export default function WorkOrdersPage() {
             cantidad: Number(item.cantidad) || 1,
             precioUnitario: moneyValue(item.precioUnitario),
           })),
-        }),
-      });
+        });
 
       if (response.ok) {
         setSelectedClientId("");
@@ -197,14 +195,14 @@ export default function WorkOrdersPage() {
         setKmIngreso("");
         setItems([{ descripcion: "", cantidad: "1", precioUnitario: "0" }]);
         setShowForm(false);
-        showToast("Orden de trabajo creada correctamente", "success");
+        showToast(wasReplayed(response) ? REPLAYED_MESSAGE : "Orden de trabajo creada correctamente", wasReplayed(response) ? "info" : "success");
         loadWorkOrders();
       } else {
         const error = await response.json();
         showToast(`Error: ${error.error}`, "error");
       }
     } catch (error) {
-      showToast("Error creando orden de trabajo", "error");
+      showToast(UNCERTAIN_MESSAGE, "error");
     }
   }
 
@@ -372,7 +370,7 @@ export default function WorkOrdersPage() {
           <EmptyState icon={Wrench} title="No hay órdenes de trabajo registradas" />
         </Card>
       ) : (
-        <Table>
+        <Table stickyActions>
           <Thead>
             <tr>
               <Th>Cliente</Th>
@@ -393,7 +391,7 @@ export default function WorkOrdersPage() {
                 <Td className="text-carbon-400">{formatDateAR(wo.fecha)}</Td>
                 <Td className="font-medium">{formatCurrency(wo.total)}</Td>
                 <Td>
-                  <Badge variant={STATUS_VARIANT[wo.status]}>{STATUS_LABELS[wo.status]}</Badge>
+                  {wo.anuladaAt ? <Badge variant="danger">Anulada</Badge> : <Badge variant={STATUS_VARIANT[wo.status]}>{STATUS_LABELS[wo.status]}</Badge>}
                 </Td>
                 <Td>
                   <div className="flex justify-end">

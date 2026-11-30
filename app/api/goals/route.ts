@@ -23,7 +23,7 @@ async function computeAlcanzado(
 
   if (tipo === "ORDENES_MENSUALES") {
     return db.workOrder.count({
-      where: { tallerId, fecha: { gte: start, lt: end } },
+      where: { tallerId, anuladaAt: null, fecha: { gte: start, lt: end } },
     });
   }
 

@@ -14,6 +14,9 @@ interface Actor {
 
 const fmt = (n: number) => n.toFixed(2);
 
+const MISSING_ACCOUNT_MESSAGE =
+  "No se encontró la cuenta corriente de este cliente, así que no se puede anular sin dejar la deuda inconsistente. No se modificó nada: hay que revisar los datos de esta orden.";
+
 /**
  * Anula un movimiento de caja SIN borrarlo ni editarlo: crea un movimiento compensatorio de monto negativo
  * que referencia al original. Así Caja, Cierres, Dashboard y Reportes se compensan solos y la trazabilidad se conserva.
@@ -70,22 +73,21 @@ export async function reverseCashMovement(tx: Tx, movementId: string, actor: Act
     const credit = await tx.clientCredit.findUnique({
       where: { tallerId_clientId: { tallerId: actor.tallerId, clientId: original.clientId } },
     });
-    if (credit) {
-      const updated = await tx.clientCredit.update({
-        where: { id: credit.id },
-        data: { saldo: round2(credit.saldo - original.monto) },
-      });
-      await logAudit(tx, {
-        tallerId: actor.tallerId,
-        userId: actor.userId,
-        accion: "CLIENT_CREDIT_UPDATED",
-        entityType: "CLIENT_CREDIT",
-        entityId: credit.id,
-        descripcion: `Anulación de pago en cuenta corriente. Motivo: ${actor.motivo}`,
-        oldValue: { saldo: credit.saldo },
-        newValue: { saldo: updated.saldo },
-      });
-    }
+    if (!credit) throw new BusinessError(MISSING_ACCOUNT_MESSAGE, 409);
+    const updated = await tx.clientCredit.update({
+      where: { id: credit.id },
+      data: { saldo: round2(credit.saldo - original.monto) },
+    });
+    await logAudit(tx, {
+      tallerId: actor.tallerId,
+      userId: actor.userId,
+      accion: "CLIENT_CREDIT_UPDATED",
+      entityType: "CLIENT_CREDIT",
+      entityId: credit.id,
+      descripcion: `Anulación de pago en cuenta corriente. Motivo: ${actor.motivo}`,
+      oldValue: { saldo: credit.saldo },
+      newValue: { saldo: updated.saldo },
+    });
   }
 
   const reversal = await tx.cashMovement.create({
@@ -129,6 +131,8 @@ export async function annulCreditCharge(tx: Tx, paymentId: string, actor: Actor)
   const credit = await tx.clientCredit.findUnique({
     where: { tallerId_clientId: { tallerId: actor.tallerId, clientId: payment.workOrder.clientId } },
   });
+  // Sin la cuenta donde se hizo el cargo, anular dejaría la deuda huérfana: se frena y no se cambia nada
+  if (!credit) throw new BusinessError(MISSING_ACCOUNT_MESSAGE, 409);
   await tx.payment.update({
     where: { id: paymentId },
     data: { status: "ANULADO", anuladoAt: new Date(), anuladoMotivo: actor.motivo },
@@ -143,21 +147,19 @@ export async function annulCreditCharge(tx: Tx, paymentId: string, actor: Actor)
     oldValue: { status: "PAGADO" },
     newValue: { status: "ANULADO", monto: payment.monto, motivo: actor.motivo },
   });
-  if (credit) {
-    const updated = await tx.clientCredit.update({
-      where: { id: credit.id },
-      data: { saldo: round2(credit.saldo + payment.monto) },
-    });
-    await logAudit(tx, {
-      tallerId: actor.tallerId,
-      userId: actor.userId,
-      accion: "CLIENT_CREDIT_UPDATED",
-      entityType: "CLIENT_CREDIT",
-      entityId: credit.id,
-      descripcion: `Anulación de cargo a cuenta corriente. Motivo: ${actor.motivo}`,
-      oldValue: { saldo: credit.saldo },
-      newValue: { saldo: updated.saldo },
-    });
-  }
-  return { paymentId, saldo: credit ? round2(credit.saldo + payment.monto) : null };
+  const updated = await tx.clientCredit.update({
+    where: { id: credit.id },
+    data: { saldo: round2(credit.saldo + payment.monto) },
+  });
+  await logAudit(tx, {
+    tallerId: actor.tallerId,
+    userId: actor.userId,
+    accion: "CLIENT_CREDIT_UPDATED",
+    entityType: "CLIENT_CREDIT",
+    entityId: credit.id,
+    descripcion: `Anulación de cargo a cuenta corriente. Motivo: ${actor.motivo}`,
+    oldValue: { saldo: credit.saldo },
+    newValue: { saldo: updated.saldo },
+  });
+  return { paymentId, saldo: updated.saldo };
 }

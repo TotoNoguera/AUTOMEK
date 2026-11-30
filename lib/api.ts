@@ -6,6 +6,7 @@ import type { ZodError } from "zod";
 export const MSG = {
   unauthorized: "Tu sesión no es válida o expiró. Iniciá sesión nuevamente.",
   noTaller: "Tu usuario no está asociado a ningún taller.",
+  adminOnly: "Solo un administrador del taller puede hacer esta acción.",
   clientNotFound: "Cliente no encontrado.",
   vehicleNotFound: "Vehículo no encontrado.",
   quoteNotFound: "Presupuesto no encontrado.",
@@ -24,6 +25,17 @@ export function unauthorizedResponse() {
 
 export function noTallerResponse() {
   return NextResponse.json({ error: MSG.noTaller }, { status: 400 });
+}
+
+/**
+ * Acciones de administración del taller: configuración (cierre de Caja y stock), cierres de Caja, anulaciones
+ * (órdenes, pagos y movimientos), costos y ajustes manuales de stock. La operación del día (órdenes, cobros, señas,
+ * ingresos, egresos, compras) no lo requiere. Solo el rol "admin" administra; cualquier otro valor queda afuera.
+ * Devuelve la respuesta 403 a entregar, o null si puede continuar.
+ */
+export function adminOnlyResponse(userTaller: { role: string }): NextResponse | null {
+  if (userTaller.role === "admin") return null;
+  return NextResponse.json({ error: MSG.adminOnly }, { status: 403 });
 }
 
 /** Mensaje legible a partir de un error de Zod (ya localizado en español). */

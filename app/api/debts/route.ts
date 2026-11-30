@@ -19,7 +19,7 @@ export async function GET() {
     }
 
     const workOrders = await db.workOrder.findMany({
-      where: { tallerId: userTaller.tallerId },
+      where: { tallerId: userTaller.tallerId, anuladaAt: null },
       include: { client: true, vehicle: true, payments: true },
       orderBy: { fecha: "desc" },
     });

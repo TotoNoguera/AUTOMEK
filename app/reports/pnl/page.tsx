@@ -20,18 +20,51 @@ interface MonthlyPnl {
   costos: number;
   costosFijos: number;
   costosVariables: number;
-  margen: number;
+  resultadoCostos: number;
+  egresosCaja: number;
+  egresosPorGrupo: { compras: number; gastos: number; sinClasificar: number };
+  flujoCaja: number;
 }
 
 interface PnlData {
   monthlyData: MonthlyPnl[];
   costosPorCategoriaMesActual: Array<{ categoria: string; monto: number }>;
+  egresosPorCategoriaMesActual: Array<{ categoria: string; monto: number }>;
 }
 
 const MESES = [
   "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
   "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre",
 ];
+
+const EGRESO_LABELS: Record<string, string> = {
+  COMPRA_REPUESTOS: "Compra de Repuestos",
+  COMPRA_MATERIALES: "Compra de Materiales",
+  GASTO_SERVICIOS: "Gasto de Servicios",
+  GASTO_MANTENIMIENTO: "Gasto de Mantenimiento",
+  GASTO_SUELDOS: "Sueldos",
+  GASTO_ALQUILER: "Alquiler",
+  GASTO_SERVICIOS_UTILES: "Servicios (luz, agua, etc.)",
+  GASTO_IMPUESTOS: "Impuestos",
+  GASTO_OTROS: "Otros Gastos",
+};
+
+const signed = (n: number) => (n >= 0 ? "text-emerald-400" : "text-red-400");
+
+function CategoryList({ rows, empty, label }: { rows: Array<{ categoria: string; monto: number }>; empty: string; label: (c: string) => string }) {
+  const visible = rows.filter((r) => r.monto !== 0);
+  if (visible.length === 0) return <p className="text-sm text-carbon-400">{empty}</p>;
+  return (
+    <ul className="divide-y divide-carbon-700 text-sm text-carbon-200">
+      {visible.map((r) => (
+        <li key={r.categoria} className="flex justify-between py-2">
+          <span>{label(r.categoria)}</span>
+          <span className="font-medium">{formatCurrency(r.monto)}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 export default function PnlReportPage() {
   const [data, setData] = useState<PnlData | null>(null);
@@ -56,16 +89,12 @@ export default function PnlReportPage() {
   function exportCsv() {
     if (!data) return;
     downloadCsv(
-      `reporte-costos-ingresos-${todayAR()}.csv`,
-      ["Mes", "Año", "Ingresos", "Costos Fijos", "Costos Variables", "Costos Totales", "Margen"],
+      `reporte-resultados-${todayAR()}.csv`,
+      ["Mes", "Año", "Ingresos cobrados", "Costos fijos", "Costos variables", "Costos totales", "Resultado según Costos", "Caja: compras", "Caja: gastos", "Caja: otros sin clasificar", "Caja: egresos totales", "Flujo de Caja"],
       data.monthlyData.map((m) => [
         MESES[m.mes - 1],
         m.anio,
-        m.ingresos.toFixed(2),
-        m.costosFijos.toFixed(2),
-        m.costosVariables.toFixed(2),
-        m.costos.toFixed(2),
-        m.margen.toFixed(2),
+        ...[m.ingresos, m.costosFijos, m.costosVariables, m.costos, m.resultadoCostos, m.egresosPorGrupo.compras, m.egresosPorGrupo.gastos, m.egresosPorGrupo.sinClasificar, m.egresosCaja, m.flujoCaja].map((n) => n.toFixed(2)),
       ])
     );
   }
@@ -75,8 +104,8 @@ export default function PnlReportPage() {
       <PrintTallerLogo />
       <PageHeader
         className="no-print"
-        title="Costos vs Ingresos (P&L)"
-        description="Márgenes reales por mes"
+        title="Resultados del taller"
+        description="Lo cobrado, comparado con los costos registrados y con lo que salió de Caja"
         actions={
           data && (
             <>
@@ -96,51 +125,99 @@ export default function PnlReportPage() {
       ) : !data ? (
         <p className="text-sm text-carbon-400">Error cargando el reporte</p>
       ) : (
-        <Card>
-          <CardContent>
-            <h2 className="mb-4 text-lg font-semibold text-white">Últimos 6 meses</h2>
-            <Table className="mb-8">
-              <Thead>
-                <tr>
-                  <Th>Mes</Th>
-                  <Th>Ingresos</Th>
-                  <Th>Costos Fijos</Th>
-                  <Th>Costos Variables</Th>
-                  <Th>Costos Totales</Th>
-                  <Th>Margen</Th>
-                </tr>
-              </Thead>
-              <Tbody>
-                {data.monthlyData.map((m, i) => (
-                  <Tr key={i}>
-                    <Td>{MESES[m.mes - 1]} {m.anio}</Td>
-                    <Td className="text-emerald-400">{formatCurrency(m.ingresos)}</Td>
-                    <Td className="text-carbon-400">{formatCurrency(m.costosFijos)}</Td>
-                    <Td className="text-carbon-400">{formatCurrency(m.costosVariables)}</Td>
-                    <Td className="text-red-400">{formatCurrency(m.costos)}</Td>
-                    <Td className={`font-bold ${m.margen >= 0 ? "text-emerald-400" : "text-red-400"}`}>
-                      {formatCurrency(m.margen)}
-                    </Td>
-                  </Tr>
-                ))}
-              </Tbody>
-            </Table>
-
-            <h2 className="mb-4 text-lg font-semibold text-white">Costos por Categoría — Mes Actual</h2>
-            {data.costosPorCategoriaMesActual.length === 0 ? (
-              <p className="text-sm text-carbon-400">Sin costos registrados este mes</p>
-            ) : (
-              <ul className="divide-y divide-carbon-700 text-sm text-carbon-200">
-                {data.costosPorCategoriaMesActual.map((c, i) => (
-                  <li key={i} className="flex justify-between py-2">
-                    <span>{c.categoria}</span>
-                    <span className="font-medium">{formatCurrency(c.monto)}</span>
-                  </li>
-                ))}
+        <>
+          <Card className="mb-6">
+            <CardContent>
+              <h2 className="mb-2 text-lg font-semibold text-white">Cómo leer este reporte</h2>
+              <ul className="list-inside list-disc space-y-1 text-sm text-carbon-300">
+                <li><strong>Ingresos cobrados:</strong> dinero que entró a Caja en el mes (cobros, señas, anticipos y pagos de cuenta corriente), menos las anulaciones. No incluye trabajos pendientes de cobro ni cargos a cuenta corriente.</li>
+                <li><strong>Resultado según Costos</strong> = ingresos cobrados − costos cargados en la sección <em>Costos</em> para ese mes. No resta los egresos de Caja ni las compras de stock.</li>
+                <li><strong>Flujo de Caja</strong> = ingresos cobrados − todos los egresos cargados en <em>Caja</em>. Incluye compras (aunque el repuesto siga en stock) y «Otros gastos», que pueden ser retiros de dinero. No resta lo cargado en Costos.</li>
               </ul>
-            )}
-          </CardContent>
-        </Card>
+              <p className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-300">
+                No sumes las dos columnas: un mismo gasto puede estar cargado en Costos y en Caja. Ninguna de las dos cifras es por sí sola la ganancia del taller.
+              </p>
+            </CardContent>
+          </Card>
+
+          <Card className="mb-6">
+            <CardContent>
+              <h2 className="mb-4 text-lg font-semibold text-white">Según la sección Costos — últimos 6 meses</h2>
+              <Table>
+                <Thead>
+                  <tr>
+                    <Th>Mes</Th>
+                    <Th>Ingresos cobrados</Th>
+                    <Th>Costos fijos</Th>
+                    <Th>Costos variables</Th>
+                    <Th>Costos totales</Th>
+                    <Th>Resultado según Costos</Th>
+                  </tr>
+                </Thead>
+                <Tbody>
+                  {data.monthlyData.map((m) => (
+                    <Tr key={`${m.anio}-${m.mes}`}>
+                      <Td>{MESES[m.mes - 1]} {m.anio}</Td>
+                      <Td className="text-emerald-400">{formatCurrency(m.ingresos)}</Td>
+                      <Td className="text-carbon-300">{formatCurrency(m.costosFijos)}</Td>
+                      <Td className="text-carbon-300">{formatCurrency(m.costosVariables)}</Td>
+                      <Td className="text-red-400">{formatCurrency(m.costos)}</Td>
+                      <Td className={`font-bold ${signed(m.resultadoCostos)}`}>{formatCurrency(m.resultadoCostos)}</Td>
+                    </Tr>
+                  ))}
+                </Tbody>
+              </Table>
+            </CardContent>
+          </Card>
+
+          <Card className="mb-6">
+            <CardContent>
+              <h2 className="mb-4 text-lg font-semibold text-white">Según Caja — últimos 6 meses</h2>
+              <Table>
+                <Thead>
+                  <tr>
+                    <Th>Mes</Th>
+                    <Th>Ingresos cobrados</Th>
+                    <Th>Compras</Th>
+                    <Th>Gastos</Th>
+                    <Th>Otros sin clasificar</Th>
+                    <Th>Flujo de Caja</Th>
+                  </tr>
+                </Thead>
+                <Tbody>
+                  {data.monthlyData.map((m) => (
+                    <Tr key={`${m.anio}-${m.mes}`}>
+                      <Td>{MESES[m.mes - 1]} {m.anio}</Td>
+                      <Td className="text-emerald-400">{formatCurrency(m.ingresos)}</Td>
+                      <Td className="text-carbon-300">{formatCurrency(m.egresosPorGrupo.compras)}</Td>
+                      <Td className="text-carbon-300">{formatCurrency(m.egresosPorGrupo.gastos)}</Td>
+                      <Td className="text-carbon-300">{formatCurrency(m.egresosPorGrupo.sinClasificar)}</Td>
+                      <Td className={`font-bold ${signed(m.flujoCaja)}`}>{formatCurrency(m.flujoCaja)}</Td>
+                    </Tr>
+                  ))}
+                </Tbody>
+              </Table>
+              <p className="mt-3 text-xs text-carbon-400">
+                Compras: repuestos y materiales. Gastos: servicios, mantenimiento, sueldos, alquiler, servicios (luz, agua) e impuestos. El saldo disponible de la Caja se consulta en «Caja».
+              </p>
+            </CardContent>
+          </Card>
+
+          <div className="grid gap-6 md:grid-cols-2">
+            <Card>
+              <CardContent>
+                <h2 className="mb-4 text-lg font-semibold text-white">Costos por categoría — mes actual</h2>
+                <CategoryList rows={data.costosPorCategoriaMesActual} empty="Sin costos registrados este mes" label={(c) => c} />
+              </CardContent>
+            </Card>
+            <Card>
+              <CardContent>
+                <h2 className="mb-4 text-lg font-semibold text-white">Egresos de Caja por categoría — mes actual</h2>
+                <CategoryList rows={data.egresosPorCategoriaMesActual} empty="Sin egresos de Caja este mes" label={(c) => EGRESO_LABELS[c] ?? c} />
+              </CardContent>
+            </Card>
+          </div>
+        </>
       )}
     </AppShell>
   );

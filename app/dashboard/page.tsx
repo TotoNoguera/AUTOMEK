@@ -203,7 +203,7 @@ function DashboardContent() {
         ]);
         if (statsRes.ok) setStats(await statsRes.json());
         if (schedulesRes.ok) setSchedules(await schedulesRes.json());
-        if (ordersRes.ok) setWorkOrders(await ordersRes.json());
+        if (ordersRes.ok) setWorkOrders(((await ordersRes.json()) as Array<WorkOrderItem & { anuladaAt?: string | null }>).filter((wo) => !wo.anuladaAt));
         if (activityRes.ok) setActivity(await activityRes.json());
       } catch (error) {
         console.error("Error loading dashboard data:", error);
@@ -360,10 +360,11 @@ function DashboardContent() {
               ) : (
                 <ul className="space-y-2">
                   {turnosHoy.map((s) => (
-                    <li key={s.id} className="flex items-center justify-between gap-3 rounded-lg border border-carbon-700 bg-carbon-900/40 px-3 py-2">
-                      <div className="min-w-0">
-                        <p className="flex items-center gap-2 truncate text-sm font-medium text-carbon-100">
-                          <Clock className="h-3.5 w-3.5 text-carbon-400" /> {s.hora} — {s.client.nombre}
+                    <li key={s.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-lg border border-carbon-700 bg-carbon-900/40 px-3 py-2">
+                      <div className="min-w-0 basis-full sm:flex-1 sm:basis-0">
+                        <p className="flex items-center gap-2 text-sm font-medium text-carbon-100">
+                          <Clock className="h-3.5 w-3.5 shrink-0 text-carbon-400" />
+                          <span className="min-w-0 break-words">{s.hora} — {s.client.nombre}</span>
                         </p>
                         <p className="truncate text-xs text-carbon-500">{s.vehicle.patente} · {s.motivo}</p>
                       </div>

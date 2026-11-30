@@ -327,7 +327,7 @@ export default function QuotesPage() {
           <EmptyState icon={FileText} title="No hay presupuestos registrados" />
         </Card>
       ) : (
-        <Table>
+        <Table stickyActions>
           <Thead>
             <tr>
               <Th>Cliente</Th>

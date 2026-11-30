@@ -27,6 +27,7 @@ interface WorkOrder {
   motivoIngreso: string;
   diagnostico?: string;
   observaciones?: string;
+  anuladaAt?: string | null;
   kmIngreso?: number;
   kmEgreso?: number;
   fecha: string;
@@ -158,7 +159,7 @@ export default function VehicleHistoryPage() {
                           <div className="min-w-0">
                             <p className="font-medium text-carbon-100">{wo.motivoIngreso}</p>
                             <p className="mt-0.5 flex items-center gap-2 text-sm text-carbon-400">
-                              {formatDateAR(wo.fecha)} <Badge variant="neutral">{wo.status}</Badge>
+                              {formatDateAR(wo.fecha)} <Badge variant={wo.anuladaAt ? "danger" : "neutral"}>{wo.anuladaAt ? "ANULADA" : wo.status}</Badge>
                             </p>
                             <p className="mt-1 text-sm text-carbon-400">
                               Km ingreso/egreso: {formatKm(wo.kmIngreso)} / {formatKm(wo.kmEgreso)}

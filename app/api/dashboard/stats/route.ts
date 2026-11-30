@@ -28,7 +28,7 @@ export async function GET() {
     const [ordenesActivas, movimientosHoy, movimientosMes, workOrders, goalsMes, negativeCredits] =
       await Promise.all([
         db.workOrder.count({
-          where: { tallerId, status: { not: "ENTREGADA" } },
+          where: { tallerId, status: { not: "ENTREGADA" }, anuladaAt: null },
         }),
         db.cashMovement.findMany({
           where: { tallerId, fecha: { gte: todayStart, lt: todayEnd } },
@@ -37,7 +37,7 @@ export async function GET() {
           where: { tallerId, fecha: { gte: monthStart, lt: monthEnd } },
         }),
         db.workOrder.findMany({
-          where: { tallerId },
+          where: { tallerId, anuladaAt: null },
           include: { payments: true, vehicle: true },
         }),
         db.goal.findMany({
@@ -112,7 +112,7 @@ export async function GET() {
           where: { tallerId, fecha: { gte: mStart, lt: mEnd } },
         }),
         db.workOrder.count({
-          where: { tallerId, fecha: { gte: mStart, lt: mEnd } },
+          where: { tallerId, anuladaAt: null, fecha: { gte: mStart, lt: mEnd } },
         }),
       ]);
 

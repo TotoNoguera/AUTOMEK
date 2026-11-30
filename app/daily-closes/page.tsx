@@ -113,9 +113,11 @@ export default function DailyClosesPage() {
       });
       if (!response.ok) throw new Error((await response.json()).error);
       showToast(next === "SEMANAL" ? "Tu taller ahora usa cierre semanal" : "Tu taller ahora usa cierre diario", "success");
-    } catch {
+    } catch (error) {
       setModalidad(previous);
-      showToast("No se pudo cambiar la modalidad de cierre", "error");
+      // El motivo del servidor (por ejemplo, falta de permiso); un corte de red no trae uno entendible
+      const reason = error instanceof Error && !(error instanceof TypeError) ? error.message : "";
+      showToast(reason ? `Error: ${reason}` : "No se pudo cambiar la modalidad de cierre", "error");
     }
   }
 
@@ -197,7 +199,7 @@ export default function DailyClosesPage() {
                   <span className="font-semibold text-white">{periodLabel(spansSeveralDays ? preview.periodo.desde : null, preview.periodo.hasta)}</span>
                   {spansSeveralDays && ` · ${preview.periodo.dias} día(s) con movimientos`}
                 </p>
-                <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
+                <div className="grid grid-cols-1 gap-4 min-[480px]:grid-cols-2 md:grid-cols-4">
                   <StatCard label="Saldo inicial" value={formatCurrency(preview.periodo.saldoInicial)} tone="neutral" />
                   <StatCard label={spansSeveralDays ? "Ingresos del período" : "Ingresos del día"} value={formatCurrency(preview.periodo.ingresos)} tone="success" />
                   <StatCard label={spansSeveralDays ? "Egresos del período" : "Egresos del día"} value={formatCurrency(preview.periodo.egresos)} tone="danger" />

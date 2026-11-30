@@ -5,6 +5,7 @@ import { BusinessError, CASH_CLOSED_MESSAGE, isTodayClosed, lockClient } from "@
 import { round2 } from "@/lib/money";
 import { ClientCreditPaymentSchema } from "@/lib/validations";
 import { NextRequest, NextResponse } from "next/server";
+import { runIdempotent } from "@/lib/idempotency";
 
 export async function POST(
   request: NextRequest,
@@ -37,9 +38,8 @@ export async function POST(
 
     const { monto, observaciones } = validation.data;
 
-    let updated;
     try {
-    updated = await db.$transaction(async (tx) => {
+    return await runIdempotent({ request, tallerId: userTaller.tallerId, body, status: 200 }, async (tx) => {
       if (await isTodayClosed(tx, userTaller.tallerId)) {
         throw new BusinessError(CASH_CLOSED_MESSAGE, 409);
       }
@@ -96,7 +96,7 @@ tallerId: userTaller.tallerId,
       });
 
       return updatedCredit;
-    }, { timeout: 30000, maxWait: 20000 });
+    });
     } catch (err) {
       if (err instanceof BusinessError) {
         return NextResponse.json({ error: err.message }, { status: err.status });
@@ -109,8 +109,6 @@ tallerId: userTaller.tallerId,
       }
       throw err;
     }
-
-    return NextResponse.json(updated, { status: 200 });
   } catch (error) {
     console.error("ClientCredit payment POST error:", error);
     return NextResponse.json(

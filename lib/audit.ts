@@ -30,3 +30,9 @@ export function logAudit(client: Client, entry: AuditEntry) {
     },
   });
 }
+
+/** Campos de un costo que cambian la rentabilidad. */
+export function costSnapshot(cost: { tipo: string; categoria: string; descripcion: string; monto: number; mes: number; anio: number; workOrderId: string | null }) {
+  const { tipo, categoria, descripcion, monto, mes, anio, workOrderId } = cost;
+  return { tipo, categoria, descripcion, monto, mes, anio, workOrderId };
+}

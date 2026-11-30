@@ -1,7 +1,7 @@
 import { auth } from "@/lib/auth";
 import { unauthorizedResponse, noTallerResponse, validationErrorResponse, serviceErrorResponse } from "@/lib/api";
 import { db } from "@/lib/db";
-import { normalizeText } from "@/lib/text";
+import { normalizeText, plateMatches } from "@/lib/text";
 import { logAudit } from "@/lib/audit";
 import { round2 } from "@/lib/money";
 import { assertProductsUsable } from "@/lib/stock";
@@ -45,7 +45,7 @@ export async function GET(request: NextRequest) {
       ? allQuotes.filter(
           (q) =>
             normalizeText(q.client.nombre).includes(search) ||
-            normalizeText(q.vehicle.patente).includes(search.replace(/[s-]+/g, ""))
+            plateMatches(q.vehicle.patente, search)
         )
       : allQuotes;
 

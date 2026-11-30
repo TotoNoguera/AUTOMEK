@@ -25,6 +25,7 @@ import { pendingAmount } from "@/lib/money";
 import { buildWhatsAppLink, whatsAppVehiculoListo, whatsAppRecordatorioPago } from "@/lib/whatsapp";
 import { formatDateAR } from "@/lib/dates";
 import { PaymentForm, type PaymentFormValues } from "@/components/payments/PaymentForm";
+import { REPLAYED_MESSAGE, UNCERTAIN_MESSAGE, sendOnce, wasReplayed } from "@/lib/idempotent-fetch";
 
 interface WorkOrderItem {
   id: string;
@@ -56,6 +57,8 @@ interface WorkOrder {
   observaciones?: string;
   kmIngreso?: number;
   kmEgreso?: number;
+  anuladaAt?: string | null;
+  anuladaMotivo?: string | null;
   client: { id: string; nombre: string; telefono?: string };
   vehicle: { id: string; patente: string; marca: string; modelo: string };
   items: WorkOrderItem[];
@@ -201,13 +204,9 @@ export default function WorkOrderDetailPage() {
   // Mismo endpoint que Caja: crea el pago y su movimiento, y rechaza montos mayores al saldo
   async function registerPayment({ methodId, monto }: PaymentFormValues) {
     try {
-      const response = await fetch("/api/cash-movements/ingreso", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ workOrderId, methodId, monto }),
-      });
+      const response = await sendOnce("/api/cash-movements/ingreso", { workOrderId, methodId, monto });
       if (response.ok) {
-        showToast("Cobro registrado correctamente", "success");
+        showToast(wasReplayed(response) ? REPLAYED_MESSAGE : "Cobro registrado correctamente", wasReplayed(response) ? "info" : "success");
         setShowPayment(false);
         await loadWorkOrder({ silent: true });
         return true;
@@ -216,12 +215,24 @@ export default function WorkOrderDetailPage() {
       showToast(error.error, "error");
       await loadWorkOrder({ silent: true });
     } catch {
-      showToast("No se pudo registrar el cobro. Revisá tu conexión y comprobá los pagos antes de reintentar.", "error");
+      showToast(UNCERTAIN_MESSAGE, "error");
     }
     return false;
   }
 
   async function changeStatus(status: string) {
+    if (status === "ENTREGADA" && workOrder) {
+      const pagado = (workOrder.payments ?? []).filter((p) => p.status === "PAGADO").reduce((s, p) => s + p.monto, 0);
+      const falta = workOrder.total - pagado;
+      const salteados = STATUS_ORDER.slice(STATUS_ORDER.indexOf(workOrder.status) + 1, -1).map((s) => STATUS_LABELS[s]);
+      const aviso = [
+        `¿Marcar como ENTREGADA la orden #${workOrder.id.slice(-6)} de ${workOrder.client.nombre} (${workOrder.vehicle.patente})?`,
+        salteados.length ? `Se saltean: ${salteados.join(", ")}.` : "",
+        falta > 0.004 ? `Queda un saldo sin cobrar de ${formatCurrency(falta)}.` : "",
+        "Después no vas a poder editarla ni volver a un estado anterior.",
+      ].filter(Boolean).join("\n");
+      if (!window.confirm(aviso)) return;
+    }
     try {
       const response = await fetch(`/api/work-orders/${workOrderId}/status`, {
         method: "PUT",
@@ -243,30 +254,26 @@ export default function WorkOrderDetailPage() {
   async function addItem(e: React.FormEvent) {
     e.preventDefault();
     try {
-      const response = await fetch(`/api/work-orders/${workOrderId}/add-item`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
+      const response = await sendOnce(`/api/work-orders/${workOrderId}/add-item`, {
           productId: newItemProductId,
           descripcion: newItemDesc,
           cantidad: Number(newItemCant) || 1,
           precioUnitario: moneyValue(newItemPrecio),
-        }),
-      });
+        });
       if (response.ok) {
         setNewItemDesc("");
         setNewItemCant("1");
         setNewItemPrecio("0");
         setNewItemProductId(undefined);
         setNewItemProduct(undefined);
-        showToast("Trabajo agregado correctamente", "success");
+        showToast(wasReplayed(response) ? REPLAYED_MESSAGE : "Trabajo agregado correctamente", wasReplayed(response) ? "info" : "success");
         loadWorkOrder();
       } else {
         const error = await response.json();
         showToast(`Error: ${error.error}`, "error");
       }
     } catch (error) {
-      showToast("Error agregando trabajo", "error");
+      showToast(UNCERTAIN_MESSAGE, "error");
     }
   }
 
@@ -285,6 +292,33 @@ export default function WorkOrderDetailPage() {
       }
     } catch (error) {
       showToast("Error quitando trabajo", "error");
+    }
+  }
+
+  async function cancelOrder() {
+    const motivo = window.prompt("Anular esta orden (por ejemplo, si se cargó por error). No se borra: queda registrada como anulada, deja de contar como deuda y no admite cambios. Escribí el motivo:");
+    if (motivo === null) return;
+    const send = (devolverStock: boolean) =>
+      fetch(`/api/work-orders/${workOrderId}/cancel`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ motivo, devolverStock }),
+      });
+    try {
+      let response = await send(false);
+      if (!response.ok) {
+        const error = await response.json();
+        if (response.status === 409 && /stock/i.test(error.error) && window.confirm("Esta orden descontó repuestos del stock.\n\n¿Confirmás que NO se usaron y que vuelven al stock?")) {
+          response = await send(true);
+          if (!response.ok) return showToast((await response.json()).error, "error");
+        } else {
+          return showToast(error.error, "error");
+        }
+      }
+      showToast("Orden anulada", "success");
+      loadWorkOrder();
+    } catch {
+      showToast("No pudimos confirmar la anulación. Recargá la orden para ver si quedó anulada.", "error");
     }
   }
 
@@ -315,7 +349,11 @@ export default function WorkOrderDetailPage() {
                   <h1 className="text-xl font-bold text-white">Orden #{workOrder.id.slice(-6)}</h1>
                   <p className="text-sm text-carbon-400">{formatDateAR(workOrder.fecha)}</p>
                 </div>
-                <Badge variant={STATUS_VARIANT[workOrder.status]}>{STATUS_LABELS[workOrder.status]}</Badge>
+                {workOrder.anuladaAt ? (
+                  <Badge variant="danger">Anulada</Badge>
+                ) : (
+                  <Badge variant={STATUS_VARIANT[workOrder.status]}>{STATUS_LABELS[workOrder.status]}</Badge>
+                )}
               </div>
 
               <div className="mb-4 grid grid-cols-2 gap-4">
@@ -331,7 +369,13 @@ export default function WorkOrderDetailPage() {
                 </div>
               </div>
 
-              <div className="no-print mb-4 flex flex-wrap gap-2">
+              {workOrder.anuladaAt && (
+                <p className="mb-4 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-300">
+                  Orden anulada el {formatDateAR(workOrder.anuladaAt)}. Motivo: {workOrder.anuladaMotivo}. No cuenta como deuda y no admite cambios ni cobros.
+                </p>
+              )}
+
+              <div className={cn("no-print mb-4 flex flex-wrap gap-2", workOrder.anuladaAt && "hidden")}>
                 {STATUS_ORDER.map((status, index) => (
                   <button
                     key={status}
@@ -349,7 +393,7 @@ export default function WorkOrderDetailPage() {
                 ))}
               </div>
 
-              {(() => {
+              {!workOrder.anuladaAt && (() => {
                 const pendiente = (workOrder.payments || []).length
                   ? workOrder.total - (workOrder.payments || []).filter((p) => p.status === "PAGADO").reduce((s, p) => s + p.monto, 0)
                   : workOrder.total;
@@ -425,11 +469,18 @@ export default function WorkOrderDetailPage() {
                       <p className="text-carbon-100">{workOrder.observaciones}</p>
                     </div>
                   )}
+                  {!workOrder.anuladaAt && workOrder.status !== "ENTREGADA" && (
+                    <div className="no-print mt-3 flex justify-end">
+                      <button type="button" onClick={cancelOrder} className="text-xs font-medium text-red-400 hover:text-red-300">
+                        Anular orden (cargada por error)
+                      </button>
+                    </div>
+                  )}
                   {workOrder.status === "ENTREGADA" ? (
                     <p className="mt-2 text-xs text-carbon-400">
                       La orden ya fue entregada y no se puede modificar. Los cobros pendientes se registran en la sección Pagos o en Caja.
                     </p>
-                  ) : (
+                  ) : !workOrder.anuladaAt && (
                     <Button variant="secondary" className="mt-2" onClick={() => setEditing(true)}>
                       <Pencil className="h-4 w-4" /> Editar Orden
                     </Button>
@@ -442,7 +493,7 @@ export default function WorkOrderDetailPage() {
           <h2 className="mb-4 text-lg font-semibold text-white">Trabajos Realizados</h2>
 
           <Card className="mb-6">
-            <Table>
+            <Table stickyActions>
               <Thead>
                 <tr>
                   <Th>Descripción</Th>
@@ -464,14 +515,16 @@ export default function WorkOrderDetailPage() {
                     <Td className="font-medium">{formatCurrency(item.subtotal)}</Td>
                     <Td>
                       <div className="flex justify-end">
-                        <button
-                          onClick={() => removeItem(item.id)}
-                          disabled={workOrder.items.length === 1}
-                          hidden={workOrder.status === "ENTREGADA"}
-                          className="inline-flex items-center gap-1 text-xs font-medium text-red-400 hover:text-red-300 disabled:opacity-30"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" /> Quitar
-                        </button>
+                        {/* No usar el atributo hidden: la clase inline-flex lo anula y el botón queda visible */}
+                        {workOrder.status !== "ENTREGADA" && !workOrder.anuladaAt && (
+                          <button
+                            onClick={() => removeItem(item.id)}
+                            disabled={workOrder.items.length === 1}
+                            className="inline-flex items-center gap-1 text-xs font-medium text-red-400 hover:text-red-300 disabled:opacity-30"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" /> Quitar
+                          </button>
+                        )}
                       </div>
                     </Td>
                   </Tr>
@@ -501,7 +554,7 @@ export default function WorkOrderDetailPage() {
                 const sena = pagos.filter((p) => p.scheduleId).reduce((sum, p) => sum + p.monto, 0);
                 return (
                   <>
-                    <div className="mb-3 grid grid-cols-3 gap-4">
+                    <div className="mb-3 grid grid-cols-1 gap-3 min-[480px]:grid-cols-3 min-[480px]:gap-4">
                       <div>
                         <span className="text-xs text-carbon-400">Total</span>
                         <p className="font-semibold text-white">{formatCurrency(workOrder.total)}</p>
@@ -513,9 +566,13 @@ export default function WorkOrderDetailPage() {
                       </div>
                       <div>
                         <span className="text-xs text-carbon-400">{pendiente < -0.004 ? "A favor del cliente" : "Saldo pendiente"}</span>
-                        <p className={`font-semibold ${pendiente > 0.004 ? "text-red-400" : "text-emerald-400"}`}>
-                          {formatCurrency(Math.abs(pendiente) <= 0.004 ? 0 : Math.abs(pendiente))}
-                        </p>
+                        {workOrder.anuladaAt ? (
+                          <p className="font-semibold text-carbon-300">No se cobra</p>
+                        ) : (
+                          <p className={`font-semibold ${pendiente > 0.004 ? "text-red-400" : "text-emerald-400"}`}>
+                            {formatCurrency(Math.abs(pendiente) <= 0.004 ? 0 : Math.abs(pendiente))}
+                          </p>
+                        )}
                       </div>
                     </div>
                     {todosLosPagos.length === 0 ? (
@@ -541,7 +598,7 @@ export default function WorkOrderDetailPage() {
                         ))}
                       </ul>
                     )}
-                    {pendiente > 0.004 && (
+                    {!workOrder.anuladaAt && pendiente > 0.004 && (
                       <div className="no-print mt-3 border-t border-carbon-700 pt-3">
                         {showPayment ? (
                           <>
@@ -568,7 +625,7 @@ export default function WorkOrderDetailPage() {
 
           <OrderStockCard workOrderId={workOrderId} refreshKey={`${workOrder.status}:${workOrder.items.map((i) => i.id).join(",")}`} />
 
-          {workOrder.margen !== undefined && (
+          {workOrder.margen !== undefined && !workOrder.anuladaAt && (
             <Card className="no-print mb-8">
               <CardContent className="flex items-center justify-between">
                 <span className="text-sm text-carbon-400">Margen (total de la orden - costos asociados)</span>
@@ -579,7 +636,7 @@ export default function WorkOrderDetailPage() {
             </Card>
           )}
 
-          {workOrder.status !== "ENTREGADA" && (
+          {workOrder.status !== "ENTREGADA" && !workOrder.anuladaAt && (
           <Card>
             <CardContent>
               <h3 className="mb-3 font-semibold text-white">Agregar Trabajo</h3>

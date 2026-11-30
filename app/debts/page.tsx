@@ -71,7 +71,7 @@ export default function DebtsPage() {
               {unpaidWorkOrders.length === 0 ? (
                 <EmptyState icon={CircleDollarSign} title="No hay órdenes con saldo pendiente" />
               ) : (
-                <Table>
+                <Table stickyActions>
                   <Thead>
                     <tr>
                       <Th>Cliente</Th>
@@ -126,7 +126,7 @@ export default function DebtsPage() {
               {negativeCredits.length === 0 ? (
                 <EmptyState icon={CircleDollarSign} title="No hay clientes con saldo negativo" />
               ) : (
-                <Table>
+                <Table stickyActions>
                   <Thead>
                     <tr>
                       <Th>Cliente</Th>

@@ -10,6 +10,7 @@ import { Modal } from "@/components/ui/Modal";
 import { Table, Thead, Tbody, Tr, Th, Td } from "@/components/ui/Table";
 import { useSubmitGuard } from "@/lib/useSubmitGuard";
 import { formatQuantity } from "@/lib/units";
+import { REPLAYED_MESSAGE, UNCERTAIN_MESSAGE, sendOnce, wasReplayed } from "@/lib/idempotent-fetch";
 
 interface Line {
   productId: string;
@@ -59,13 +60,9 @@ export function OrderStockCard({ workOrderId, refreshKey }: { workOrderId: strin
   async function submitReturn() {
     if (!returning) return;
     try {
-      const response = await fetch("/api/stock/returns", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ workOrderId, productId: returning.productId, cantidad: Number(cantidad.replace(",", ".")), motivo }),
-      });
+      const response = await sendOnce("/api/stock/returns", { workOrderId, productId: returning.productId, cantidad: Number(cantidad.replace(",", ".")), motivo });
       if (response.ok) {
-        showToast("Devolución registrada: el stock se actualizó", "success");
+        showToast(wasReplayed(response) ? REPLAYED_MESSAGE : "Devolución registrada: el stock se actualizó", wasReplayed(response) ? "info" : "success");
         setReturning(null);
         load();
       } else {
@@ -73,7 +70,7 @@ export function OrderStockCard({ workOrderId, refreshKey }: { workOrderId: strin
         showToast(`Error: ${error.error}`, "error");
       }
     } catch {
-      showToast("Error registrando la devolución", "error");
+      showToast(UNCERTAIN_MESSAGE, "error");
     }
   }
 

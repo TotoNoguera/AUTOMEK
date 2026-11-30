@@ -1,9 +1,10 @@
 import { auth } from "@/lib/auth";
-import { noTallerResponse, serviceErrorResponse, unauthorizedResponse, validationErrorResponse } from "@/lib/api";
+import { adminOnlyResponse, noTallerResponse, serviceErrorResponse, unauthorizedResponse, validationErrorResponse } from "@/lib/api";
 import { db } from "@/lib/db";
 import { adjustStock } from "@/lib/stock";
 import { StockAdjustSchema } from "@/lib/validations";
 import { NextRequest, NextResponse } from "next/server";
+import { runIdempotent } from "@/lib/idempotency";
 
 /** Ajuste manual de stock con motivo obligatorio (cantidad con signo). */
 export async function POST(request: NextRequest) {
@@ -12,13 +13,15 @@ export async function POST(request: NextRequest) {
     if (!session?.user) return unauthorizedResponse();
     const userTaller = await db.userTaller.findFirst({ where: { userId: session.user.id } });
     if (!userTaller) return noTallerResponse();
+    const forbidden = adminOnlyResponse(userTaller);
+    if (forbidden) return forbidden;
 
-    const validation = StockAdjustSchema.safeParse(await request.json());
+    const body = await request.json();
+    const validation = StockAdjustSchema.safeParse(body);
     if (!validation.success) return validationErrorResponse(validation.error);
 
     const actor = { tallerId: userTaller.tallerId, userId: session.user.id };
-    const movement = await db.$transaction((tx) => adjustStock(tx, actor, validation.data), { timeout: 30000, maxWait: 20000 });
-    return NextResponse.json(movement, { status: 201 });
+    return await runIdempotent({ request, tallerId: actor.tallerId, body, status: 201 }, (tx) => adjustStock(tx, actor, validation.data));
   } catch (error) {
     const handled = serviceErrorResponse(error);
     if (handled) return handled;

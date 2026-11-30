@@ -6,6 +6,7 @@ import { logAudit } from "@/lib/audit";
 import { consumesStock, reconcileOrderStock } from "@/lib/stock";
 import { WorkOrderStatusSchema } from "@/lib/validations";
 import { NextRequest, NextResponse } from "next/server";
+import { assertNotCancelled } from "@/lib/orders";
 
 const STATUS_ORDER = [
   "PRESUPUESTA",
@@ -63,6 +64,7 @@ export async function PUT(
         await lockWorkOrder(tx, id);
         const current = await tx.workOrder.findFirst({ where: { id, tallerId: actor.tallerId } });
         if (!current) throw new BusinessError("Orden de trabajo no encontrada.", 404);
+        assertNotCancelled(current);
 
         const currentIndex = STATUS_ORDER.indexOf(current.status as (typeof STATUS_ORDER)[number]);
         const nextIndex = STATUS_ORDER.indexOf(newStatus);

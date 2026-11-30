@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Search, User, Car, Wrench, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { normalizeText, phoneDigits } from "@/lib/text";
+import { normalizeText, phoneDigits, plateMatches } from "@/lib/text";
 
 interface ClientResult {
   id: string;
@@ -83,7 +83,6 @@ export function GlobalSearch() {
   }
 
   const q = normalizeText(query);
-  const qCompact = q.replace(/[s-]+/g, "");
   const qDigits = phoneDigits(query);
   const has = (value: string | null | undefined) => normalizeText(value).includes(q);
 
@@ -102,7 +101,7 @@ export function GlobalSearch() {
         ...vehicles
           .filter(
             (v) =>
-              normalizeText(v.patente).includes(qCompact) ||
+              plateMatches(v.patente, q) ||
               has(v.marca) ||
               has(v.modelo) ||
               has(v.client.nombre)
@@ -114,7 +113,7 @@ export function GlobalSearch() {
             (wo) =>
               wo.id.slice(-6).toLowerCase().includes(q) ||
               has(wo.client.nombre) ||
-              normalizeText(wo.vehicle.patente).includes(qCompact) ||
+              plateMatches(wo.vehicle.patente, q) ||
               has(wo.motivoIngreso)
           )
           .slice(0, 6)

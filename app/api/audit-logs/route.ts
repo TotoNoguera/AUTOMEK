@@ -47,7 +47,14 @@ export async function GET(request: NextRequest) {
                 | "DAILY_CLOSE_CLOSED"
                 | "DAILY_CLOSE_REOPENED"
                 | "CLIENT_CREDIT_UPDATED"
-                | "SCHEDULE_STATUS_CHANGED",
+                | "SCHEDULE_STATUS_CHANGED"
+                | "WORK_ORDER_UPDATED"
+                | "WORK_ORDER_CANCELLED"
+                | "QUOTE_UPDATED"
+                | "COST_CREATED"
+                | "COST_UPDATED"
+                | "COST_DELETED"
+                | "SCHEDULE_DELETED",
             }
           : {}),
       },

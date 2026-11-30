@@ -6,6 +6,8 @@ import { round2 } from "@/lib/money";
 import { assertProductsUsable, consumesStock, reconcileOrderStock } from "@/lib/stock";
 import { WorkOrderItemSchema } from "@/lib/validations";
 import { NextRequest, NextResponse } from "next/server";
+import { runIdempotent } from "@/lib/idempotency";
+import { assertNotCancelled, auditOrderChange, orderSnapshot } from "@/lib/orders";
 
 export async function POST(
   request: NextRequest,
@@ -42,11 +44,14 @@ export async function POST(
     const subtotal = round2(validation.data.cantidad * validation.data.precioUnitario);
     const actor = { tallerId: userTaller.tallerId, userId: session.user.id };
 
-    const workOrder = await db.$transaction(
+    return await runIdempotent(
+      { request, tallerId: actor.tallerId, body, status: 201 },
       async (tx) => {
         await lockWorkOrder(tx, id);
-        const current = await tx.workOrder.findFirst({ where: { id, tallerId: actor.tallerId } });
+        const current = await tx.workOrder.findFirst({ where: { id, tallerId: actor.tallerId }, include: { items: true } });
         if (!current) throw new BusinessError("Orden de trabajo no encontrada.", 404);
+        assertNotCancelled(current);
+        const before = orderSnapshot(current);
         if (current.status === "ENTREGADA") {
           throw new BusinessError("La orden ya fue entregada y no se puede modificar.", 409);
         }
@@ -73,14 +78,12 @@ export async function POST(
           data: { total },
           include: { client: true, vehicle: true, items: true },
         });
+        await auditOrderChange(tx, actor, id, before, orderSnapshot(updated), `Trabajo agregado: ${validation.data.descripcion}`);
         // Si la orden ya está en proceso, el ítem nuevo descuenta stock en esta misma transacción
         if (consumesStock(current.status)) await reconcileOrderStock(tx, actor, id);
         return updated;
-      },
-      { timeout: 30000, maxWait: 20000 }
+      }
     );
-
-    return NextResponse.json(workOrder, { status: 201 });
   } catch (error) {
     const handled = serviceErrorResponse(error);
     if (handled) return handled;

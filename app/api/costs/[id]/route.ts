@@ -1,8 +1,9 @@
 import { auth } from "@/lib/auth";
-import { unauthorizedResponse, noTallerResponse, validationErrorResponse } from "@/lib/api";
+import { adminOnlyResponse, unauthorizedResponse, noTallerResponse, validationErrorResponse } from "@/lib/api";
 import { db } from "@/lib/db";
 import { CostSchema } from "@/lib/validations";
 import { NextRequest, NextResponse } from "next/server";
+import { costSnapshot, logAudit } from "@/lib/audit";
 
 export async function PUT(
   request: NextRequest,
@@ -21,6 +22,8 @@ export async function PUT(
     if (!userTaller) {
       return noTallerResponse();
     }
+    const forbidden = adminOnlyResponse(userTaller);
+    if (forbidden) return forbidden;
 
     const existing = await db.cost.findUnique({ where: { id } });
     if (!existing || existing.tallerId !== userTaller.tallerId) {
@@ -44,9 +47,14 @@ export async function PUT(
       }
     }
 
-    const cost = await db.cost.update({
-      where: { id },
-      data: validation.data,
+    const actor = { tallerId: userTaller.tallerId, userId: session.user.id };
+    const cost = await db.$transaction(async (tx) => {
+      const before = await tx.cost.findUniqueOrThrow({ where: { id } });
+      const updated = await tx.cost.update({ where: { id }, data: validation.data });
+      if (JSON.stringify(costSnapshot(before)) !== JSON.stringify(costSnapshot(updated))) {
+        await logAudit(tx, { ...actor, accion: "COST_UPDATED", entityType: "COST", entityId: id, descripcion: `Costo modificado: ${updated.descripcion}`, oldValue: costSnapshot(before), newValue: costSnapshot(updated) });
+      }
+      return updated;
     });
 
     return NextResponse.json(cost, { status: 200 });
@@ -76,13 +84,18 @@ export async function DELETE(
     if (!userTaller) {
       return noTallerResponse();
     }
+    const forbidden = adminOnlyResponse(userTaller);
+    if (forbidden) return forbidden;
 
     const existing = await db.cost.findUnique({ where: { id } });
     if (!existing || existing.tallerId !== userTaller.tallerId) {
       return NextResponse.json({ error: "Costo no encontrado." }, { status: 404 });
     }
 
-    await db.cost.delete({ where: { id } });
+    await db.$transaction(async (tx) => {
+      const removed = await tx.cost.delete({ where: { id } });
+      await logAudit(tx, { tallerId: userTaller.tallerId, userId: session.user.id, accion: "COST_DELETED", entityType: "COST", entityId: id, descripcion: `Costo eliminado: ${removed.descripcion}`, oldValue: costSnapshot(removed) });
+    });
 
     return NextResponse.json({ success: true }, { status: 200 });
   } catch (error) {

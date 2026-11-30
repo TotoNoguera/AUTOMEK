@@ -1,13 +1,15 @@
 import { auth } from "@/lib/auth";
 import { unauthorizedResponse, noTallerResponse, validationErrorResponse, serviceErrorResponse } from "@/lib/api";
 import { db } from "@/lib/db";
-import { normalizeText } from "@/lib/text";
+import { normalizeText, plateMatches } from "@/lib/text";
 import { logAudit } from "@/lib/audit";
 import { prismaCode } from "@/lib/api";
 import { round2 } from "@/lib/money";
 import { assertProductsUsable } from "@/lib/stock";
 import { WorkOrderSchema } from "@/lib/validations";
 import { NextRequest, NextResponse } from "next/server";
+import { findReplay, runIdempotent } from "@/lib/idempotency";
+import { BusinessError, lockQuote } from "@/lib/cash";
 
 export async function GET(request: NextRequest) {
   try {
@@ -56,7 +58,7 @@ export async function GET(request: NextRequest) {
       ? allWorkOrders.filter(
           (w) =>
             normalizeText(w.client.nombre).includes(search) ||
-            normalizeText(w.vehicle.patente).includes(search.replace(/[s-]+/g, ""))
+            plateMatches(w.vehicle.patente, search)
         )
       : allWorkOrders;
 
@@ -89,6 +91,9 @@ export async function POST(request: NextRequest) {
     if (!validation.success) {
       return validationErrorResponse(validation.error);
     }
+    // Si este envío ya se registró, se devuelve la misma respuesta antes de verificar el estado actual
+    const replay = await findReplay(request, userTaller.tallerId, body);
+    if (replay) return replay;
 
     const {
       clientId,
@@ -162,9 +167,15 @@ export async function POST(request: NextRequest) {
     }));
     const total = round2(itemsWithSubtotal.reduce((sum, item) => sum + item.subtotal, 0));
 
-    let workOrder;
     try {
-      workOrder = await db.$transaction(async (tx) => {
+      return await runIdempotent({ request, tallerId: userTaller.tallerId, body, status: 201 }, async (tx) => {
+      if (quoteId) {
+        // Con el presupuesto bloqueado, una edición simultánea no puede cambiarlo entre la lectura y la conversión
+        await lockQuote(tx, quoteId);
+        const fresh = await tx.quote.findUniqueOrThrow({ where: { id: quoteId }, include: { items: true } });
+        const changed = fresh.status !== "APROBADO" || fresh.total !== total || fresh.items.length !== itemsWithSubtotal.length;
+        if (changed) throw new BusinessError("El presupuesto cambió mientras se convertía. Revisalo, aprobalo y volvé a intentar.", 409);
+      }
       const created = await tx.workOrder.create({
       data: {
         tallerId: userTaller.tallerId,
@@ -211,8 +222,6 @@ tallerId: userTaller.tallerId,
       }
       throw err;
     }
-
-    return NextResponse.json(workOrder, { status: 201 });
   } catch (error) {
     const handled = serviceErrorResponse(error);
     if (handled) return handled;

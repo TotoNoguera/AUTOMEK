@@ -107,7 +107,7 @@ export default function VehiclesPage() {
           <EmptyState icon={Car} title="No hay vehículos registrados" description="Los vehículos se agregan desde la ficha de cada cliente." />
         </Card>
       ) : (
-        <Table>
+        <Table stickyActions>
           <Thead>
             <tr>
               <Th>Patente</Th>

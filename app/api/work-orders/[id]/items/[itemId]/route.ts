@@ -5,6 +5,7 @@ import { db } from "@/lib/db";
 import { round2 } from "@/lib/money";
 import { consumesStock, reconcileOrderStock } from "@/lib/stock";
 import { NextRequest, NextResponse } from "next/server";
+import { assertNotCancelled, assertTotalCoversPayments, auditOrderChange, orderSnapshot } from "@/lib/orders";
 
 export async function DELETE(
   request: NextRequest,
@@ -36,8 +37,10 @@ export async function DELETE(
     const updated = await db.$transaction(
       async (tx) => {
         await lockWorkOrder(tx, id);
-        const current = await tx.workOrder.findFirst({ where: { id, tallerId: actor.tallerId } });
+        const current = await tx.workOrder.findFirst({ where: { id, tallerId: actor.tallerId }, include: { items: true } });
         if (!current) throw new BusinessError("Orden de trabajo no encontrada.", 404);
+        assertNotCancelled(current);
+        const before = orderSnapshot(current);
         if (current.status === "ENTREGADA") {
           throw new BusinessError("La orden ya fue entregada y no se puede modificar.", 409);
         }
@@ -52,6 +55,10 @@ export async function DELETE(
           throw new BusinessError("La orden debe tener al menos un trabajo.", 409);
         }
 
+        // Antes de borrar: el total sin este trabajo no puede quedar por debajo de lo cobrado
+        const totalSin = round2(current.items.filter((i) => i.id !== itemId).reduce((sum, i) => sum + i.subtotal, 0));
+        await assertTotalCoversPayments(tx, id, current.total, totalSin);
+
         await tx.workOrderItem.delete({ where: { id: itemId } });
 
         const remainingItems = await tx.workOrderItem.findMany({
@@ -64,6 +71,7 @@ export async function DELETE(
           data: { total },
           include: { client: true, vehicle: true, items: true },
         });
+        await auditOrderChange(tx, actor, id, before, orderSnapshot(result), `Trabajo quitado: ${item.descripcion}`);
         // El stock ya descontado NO se repone solo (el repuesto pudo usarse): queda como excedente devolvible y
         // se repone con una devolución explícita (POST /api/stock/returns). Si la orden ya está en proceso solo se descuenta lo que falte.
         if (consumesStock(current.status)) await reconcileOrderStock(tx, actor, id);

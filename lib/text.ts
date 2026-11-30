@@ -11,3 +11,12 @@ export function normalizeText(value: string | null | undefined): string {
 export function phoneDigits(value: string | null | undefined): string {
   return (value ?? "").replace(/\D/g, "");
 }
+
+/** Patente sin espacios ni guiones, en minúsculas. */
+export const compactPlate = (value: string | null | undefined) => normalizeText(value).replace(/[\s-]+/g, "");
+
+/** true si la búsqueda (con o sin espacios o guiones) está contenida en la patente. */
+export function plateMatches(plate: string, query: string): boolean {
+  const compact = compactPlate(query);
+  return compact !== "" && compactPlate(plate).includes(compact);
+}

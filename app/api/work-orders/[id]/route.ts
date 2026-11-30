@@ -6,6 +6,7 @@ import { round2 } from "@/lib/money";
 import { assertProductsUsable, consumesStock, reconcileOrderStock } from "@/lib/stock";
 import { WorkOrderSchema } from "@/lib/validations";
 import { NextRequest, NextResponse } from "next/server";
+import { assertClientCanChange, assertNotCancelled, assertTotalCoversPayments, auditOrderChange, orderSnapshot } from "@/lib/orders";
 
 export async function GET(
   request: NextRequest,
@@ -129,11 +130,15 @@ export async function PUT(
       async (tx) => {
         // Se bloquea la orden y se relee su estado: una edición no puede cruzarse con un cambio de estado
         await lockWorkOrder(tx, id);
-        const current = await tx.workOrder.findFirst({ where: { id, tallerId: actor.tallerId } });
+        const current = await tx.workOrder.findFirst({ where: { id, tallerId: actor.tallerId }, include: { items: true } });
         if (!current) throw new BusinessError("Orden de trabajo no encontrada.", 404);
+        assertNotCancelled(current);
         if (current.status === "ENTREGADA") {
           throw new BusinessError("La orden ya fue entregada y no se puede modificar.", 409);
         }
+        if (clientId !== current.clientId) await assertClientCanChange(tx, current);
+        await assertTotalCoversPayments(tx, id, current.total, total);
+        const before = orderSnapshot(current);
         const updated = await tx.workOrder.update({
           where: { id },
           data: {
@@ -152,6 +157,7 @@ export async function PUT(
           },
           include: { client: true, vehicle: true, items: true },
         });
+        await auditOrderChange(tx, actor, id, before, orderSnapshot(updated), "Orden editada");
         // Si la orden ya está en proceso, los ítems nuevos o con más cantidad descuentan stock en la misma transacción.
         // Las bajas NO reponen stock: lo descontado queda como excedente devolvible (devolución explícita).
         if (consumesStock(current.status)) await reconcileOrderStock(tx, actor, id);

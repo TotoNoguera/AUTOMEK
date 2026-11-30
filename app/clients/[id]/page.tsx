@@ -243,7 +243,7 @@ export default function ClientDetailPage() {
               <EmptyState icon={Car} title="Sin vehículos registrados" />
             </Card>
           ) : (
-            <Table>
+            <Table stickyActions>
               <Thead>
                 <tr>
                   <Th>Patente</Th>

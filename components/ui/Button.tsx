@@ -11,14 +11,14 @@ const buttonVariants = cva(
     variants: {
       variant: {
         primary:
-          "bg-brand-500 text-white shadow-soft hover:bg-brand-400 hover:shadow-glow",
+          "bg-brand-700 text-white shadow-soft hover:bg-brand-800 hover:shadow-glow",
         secondary:
           "bg-carbon-700 text-carbon-100 border border-carbon-600 hover:bg-carbon-600",
         outline:
           "border border-carbon-600 text-carbon-100 hover:bg-carbon-800",
         ghost: "text-carbon-200 hover:bg-carbon-800 hover:text-white",
         danger: "bg-red-600/90 text-white hover:bg-red-600",
-        success: "bg-emerald-600/90 text-white hover:bg-emerald-600",
+        success: "bg-emerald-700 text-white hover:bg-emerald-800",
       },
       size: {
         sm: "h-8 px-3 text-xs",

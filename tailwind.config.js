@@ -16,15 +16,18 @@ module.exports = {
           700: "#1b1f27",
           600: "#242933",
           500: "#2f3542",
-          400: "#4a5162",
-          300: "#6b7280",
-          200: "#9ca3af",
+          // Los tonos usados como texto cumplen 4,5:1 sobre los fondos oscuros (lib/integridad.test.ts)
+          400: "#8a93a5",
+          300: "#a4acbb",
+          200: "#bac1cd",
           100: "#d1d5db",
         },
         brand: {
           400: "#38bdf8",
           500: "#0ea5e9",
           600: "#0284c7",
+          700: "#0369a1", // fondo de botones: texto blanco a 5,9:1
+          800: "#075985",
           glow: "#22d3ee",
         },
         amber: {
@@ -32,6 +35,10 @@ module.exports = {
           500: "#f59e0b",
           600: "#d97706",
         },
+      },
+      // carbon-500 sigue siendo oscuro como borde o fondo; como texto necesita más luz
+      textColor: {
+        carbon: { 500: "#818a9c" },
       },
       fontFamily: {
         sans: ["var(--font-inter)", "system-ui", "sans-serif"],

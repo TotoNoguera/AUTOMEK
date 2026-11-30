@@ -6,6 +6,8 @@ import { round2 } from "@/lib/money";
 import { assertProductsUsable } from "@/lib/stock";
 import { QuoteSchema, QuoteStatusSchema } from "@/lib/validations";
 import { NextRequest, NextResponse } from "next/server";
+import { BusinessError, lockQuote } from "@/lib/cash";
+import { quoteSnapshot } from "@/lib/quote-snapshot";
 
 export async function GET(
   request: NextRequest,
@@ -104,20 +106,46 @@ export async function PUT(
     }));
     const total = round2(itemsWithSubtotal.reduce((sum, item) => sum + item.subtotal, 0));
 
-    const quote = await db.quote.update({
-      where: { id },
-      data: {
-        clientId,
-        vehicleId,
-        observaciones,
-        total,
-        items: {
-          deleteMany: {},
-          create: itemsWithSubtotal,
+    const quote = await db.$transaction(async (tx) => {
+      await lockQuote(tx, id);
+      const current = await tx.quote.findUniqueOrThrow({ where: { id }, include: { items: true, workOrder: { select: { id: true } } } });
+      if (current.workOrder) {
+        throw new BusinessError("Este presupuesto ya fue convertido en orden de trabajo y no se puede modificar. Editá la orden.", 409);
+      }
+      const before = quoteSnapshot(current);
+      const after = quoteSnapshot({ clientId, vehicleId, observaciones: observaciones ?? null, total, items: itemsWithSubtotal });
+      const changed = JSON.stringify(before) !== JSON.stringify(after);
+      // Lo aprobado es exactamente lo que vio el cliente: si cambia, vuelve a Pendiente
+      const loseApproval = changed && current.status === "APROBADO";
+      const updated = await tx.quote.update({
+        where: { id },
+        data: {
+          clientId,
+          vehicleId,
+          observaciones,
+          total,
+          ...(loseApproval ? { status: "PENDIENTE" as const } : {}),
+          items: {
+            deleteMany: {},
+            create: itemsWithSubtotal,
+          },
         },
-      },
-      include: { client: true, vehicle: true, items: true },
-    });
+        include: { client: true, vehicle: true, items: true },
+      });
+      if (changed) {
+        await logAudit(tx, {
+          userId: session.user.id,
+          tallerId: userTaller.tallerId,
+          accion: "QUOTE_UPDATED",
+          entityType: "QUOTE",
+          entityId: id,
+          descripcion: loseApproval ? "Presupuesto aprobado modificado: vuelve a Pendiente" : "Presupuesto modificado",
+          oldValue: { ...before, status: current.status },
+          newValue: { ...after, status: updated.status },
+        });
+      }
+      return updated;
+    }, { timeout: 30000, maxWait: 20000 });
 
     return NextResponse.json(quote, { status: 200 });
   } catch (error) {
@@ -167,6 +195,10 @@ export async function PATCH(
     }
 
     const quote = await db.$transaction(async (tx) => {
+      await lockQuote(tx, id);
+      if (await tx.workOrder.count({ where: { quoteId: id } })) {
+        throw new BusinessError("Este presupuesto ya fue convertido en orden de trabajo y no se puede cambiar su estado.", 409);
+      }
       const updated = await tx.quote.update({
         where: { id },
         data: { status: validation.data.status },
@@ -188,6 +220,8 @@ tallerId: userTaller.tallerId,
 
     return NextResponse.json(quote, { status: 200 });
   } catch (error) {
+    const handled = serviceErrorResponse(error);
+    if (handled) return handled;
     console.error("Quote PATCH error:", error);
     return NextResponse.json(
       { error: "No se pudieron guardar los cambios. Reintentá en unos segundos." },

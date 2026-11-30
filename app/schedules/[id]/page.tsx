@@ -19,6 +19,7 @@ import { PaymentForm, type PaymentFormValues } from "@/components/payments/Payme
 import { formatDateAR } from "@/lib/dates";
 import { round2 } from "@/lib/money";
 import { cn, formatCurrency } from "@/lib/utils";
+import { REPLAYED_MESSAGE, UNCERTAIN_MESSAGE, sendOnce, wasReplayed } from "@/lib/idempotent-fetch";
 
 interface Schedule {
   id: string;
@@ -188,13 +189,9 @@ export default function ScheduleDetailPage() {
 
   async function registerDeposit({ methodId, monto, nota }: PaymentFormValues) {
     try {
-      const response = await fetch(`/api/schedules/${scheduleId}/deposit`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ methodId, monto, observaciones: nota }),
-      });
+      const response = await sendOnce(`/api/schedules/${scheduleId}/deposit`, { methodId, monto, observaciones: nota });
       if (response.ok) {
-        showToast("Seña registrada. El ingreso quedó cargado en Caja.", "success");
+        showToast(wasReplayed(response) ? REPLAYED_MESSAGE : "Seña registrada. El ingreso quedó cargado en Caja.", wasReplayed(response) ? "info" : "success");
         await loadSchedule({ silent: true });
         return true;
       }
@@ -202,7 +199,7 @@ export default function ScheduleDetailPage() {
       showToast(error.error, "error");
       await loadSchedule({ silent: true });
     } catch {
-      showToast("No se pudo registrar la seña. Revisá tu conexión y comprobá en Caja antes de reintentar.", "error");
+      showToast(UNCERTAIN_MESSAGE, "error");
     }
     return false;
   }

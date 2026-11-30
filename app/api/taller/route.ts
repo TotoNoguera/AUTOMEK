@@ -1,5 +1,5 @@
 import { auth } from "@/lib/auth";
-import { noTallerResponse, unauthorizedResponse, validationErrorResponse } from "@/lib/api";
+import { adminOnlyResponse, noTallerResponse, unauthorizedResponse, validationErrorResponse } from "@/lib/api";
 import { db } from "@/lib/db";
 import { logAudit } from "@/lib/audit";
 import { TallerCajaSchema } from "@/lib/validations";
@@ -28,6 +28,8 @@ export async function PATCH(request: NextRequest) {
     if (!session?.user) return unauthorizedResponse();
     const userTaller = await db.userTaller.findFirst({ where: { userId: session.user.id } });
     if (!userTaller) return noTallerResponse();
+    const forbidden = adminOnlyResponse(userTaller);
+    if (forbidden) return forbidden;
 
     const validation = TallerCajaSchema.safeParse(await request.json().catch(() => null));
     if (!validation.success) return validationErrorResponse(validation.error);

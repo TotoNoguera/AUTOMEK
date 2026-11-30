@@ -14,6 +14,7 @@ import { MoneyInput } from "@/components/ui/MoneyInput";
 import { moneyValue } from "@/lib/money";
 import { Input } from "@/components/ui/Input";
 import { Skeleton } from "@/components/ui/EmptyState";
+import { REPLAYED_MESSAGE, UNCERTAIN_MESSAGE, sendOnce, wasReplayed } from "@/lib/idempotent-fetch";
 
 interface ClientCredit {
   id: string;
@@ -62,25 +63,21 @@ export default function ClientCreditPage() {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     try {
-      const response = await fetch(`/api/clients/${clientId}/credit/payment`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
+      const response = await sendOnce(`/api/clients/${clientId}/credit/payment`, {
           monto: moneyValue(monto),
           observaciones: observaciones || undefined,
-        }),
-      });
+        });
       if (response.ok) {
         setMonto("");
         setObservaciones("");
-        showToast("Pago registrado correctamente", "success");
+        showToast(wasReplayed(response) ? REPLAYED_MESSAGE : "Pago registrado correctamente", wasReplayed(response) ? "info" : "success");
         load();
       } else {
         const error = await response.json();
         showToast(`Error: ${error.error}`, "error");
       }
     } catch (error) {
-      showToast("Error registrando pago", "error");
+      showToast(UNCERTAIN_MESSAGE, "error");
     }
   }
 

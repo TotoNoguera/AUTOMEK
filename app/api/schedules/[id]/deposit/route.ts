@@ -5,6 +5,7 @@ import { BusinessError, CASH_CLOSED_MESSAGE, isTodayClosed, lockSchedule } from 
 import { db } from "@/lib/db";
 import { ScheduleDepositSchema } from "@/lib/validations";
 import { NextRequest, NextResponse } from "next/server";
+import { runIdempotent } from "@/lib/idempotency";
 
 /** Registra la seña de un turno: el pago y su ingreso en Caja, en una sola transacción. */
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -17,7 +18,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     if (!userTaller) return noTallerResponse();
     const tallerId = userTaller.tallerId;
 
-    const validation = ScheduleDepositSchema.safeParse(await request.json());
+    const body = await request.json();
+    const validation = ScheduleDepositSchema.safeParse(body);
     if (!validation.success) return validationErrorResponse(validation.error);
     const { methodId, monto, observaciones } = validation.data;
 
@@ -32,7 +34,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       );
     }
 
-    const payment = await db.$transaction(
+    return await runIdempotent(
+      { request, tallerId, body, status: 201 },
       async (tx) => {
         // Con el turno bloqueado, un doble envío o una conversión simultánea se ejecutan de a uno
         await lockSchedule(tx, id);
@@ -87,11 +90,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
           descripcion: `Seña de $${monto.toFixed(2)} registrada para el turno ${id}`,
         });
         return created;
-      },
-      { timeout: 30000, maxWait: 20000 }
+      }
     );
-
-    return NextResponse.json(payment, { status: 201 });
   } catch (error) {
     const handled = serviceErrorResponse(error);
     if (handled) return handled;

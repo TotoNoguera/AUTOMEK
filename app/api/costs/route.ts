@@ -1,8 +1,10 @@
 import { auth } from "@/lib/auth";
-import { unauthorizedResponse, noTallerResponse, validationErrorResponse } from "@/lib/api";
+import { adminOnlyResponse, unauthorizedResponse, noTallerResponse, validationErrorResponse, serviceErrorResponse } from "@/lib/api";
 import { db } from "@/lib/db";
 import { CostSchema } from "@/lib/validations";
 import { NextRequest, NextResponse } from "next/server";
+import { runIdempotent } from "@/lib/idempotency";
+import { costSnapshot, logAudit } from "@/lib/audit";
 
 export async function GET(request: NextRequest) {
   try {
@@ -66,6 +68,8 @@ export async function POST(request: NextRequest) {
     if (!userTaller) {
       return noTallerResponse();
     }
+    const forbidden = adminOnlyResponse(userTaller);
+    if (forbidden) return forbidden;
 
     const body = await request.json();
     const validation = CostSchema.safeParse(body);
@@ -84,15 +88,15 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    const cost = await db.cost.create({
-      data: {
-        tallerId: userTaller.tallerId,
-        ...validation.data,
-      },
+    const actor = { tallerId: userTaller.tallerId, userId: session.user.id };
+    return await runIdempotent({ request, tallerId: actor.tallerId, body, status: 201 }, async (tx) => {
+      const cost = await tx.cost.create({ data: { tallerId: actor.tallerId, ...validation.data } });
+      await logAudit(tx, { ...actor, accion: "COST_CREATED", entityType: "COST", entityId: cost.id, descripcion: `Costo cargado: ${cost.descripcion}`, newValue: costSnapshot(cost) });
+      return cost;
     });
-
-    return NextResponse.json(cost, { status: 201 });
   } catch (error) {
+    const handled = serviceErrorResponse(error);
+    if (handled) return handled;
     console.error("Costs POST error:", error);
     return NextResponse.json(
       { error: "No se pudo crear el registro. Reintentá en unos segundos." },

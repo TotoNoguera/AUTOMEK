@@ -4,6 +4,8 @@ import { db } from "@/lib/db";
 import { logAudit } from "@/lib/audit";
 import { ScheduleUpdateSchema } from "@/lib/validations";
 import { NextRequest, NextResponse } from "next/server";
+import { serviceErrorResponse } from "@/lib/api";
+import { BusinessError, lockSchedule } from "@/lib/cash";
 
 export async function GET(
   request: NextRequest,
@@ -111,6 +113,20 @@ export async function PUT(
     }
 
     const schedule = await db.$transaction(async (tx) => {
+      // Con el turno bloqueado: una seña o una conversión simultánea no pueden cruzarse con un cambio de cliente
+      await lockSchedule(tx, id);
+      const current = await tx.schedule.findFirstOrThrow({ where: { id, tallerId: userTaller.tallerId } });
+      if (current.workOrderId) {
+        if (clientId !== current.clientId || vehicleId !== current.vehicleId) {
+          throw new BusinessError("Este turno ya tiene una orden de trabajo: no se puede cambiar el cliente ni el vehículo.", 409);
+        }
+        if (status && status !== "COMPLETADO") {
+          throw new BusinessError("Este turno ya tiene una orden de trabajo asociada, por eso su estado debe seguir en Completado.", 409);
+        }
+      }
+      if (clientId !== current.clientId && (await tx.payment.count({ where: { scheduleId: id } })) > 0) {
+        throw new BusinessError("Este turno tiene una seña registrada a nombre de su cliente: no se puede pasar a otro cliente. Anulá la seña y creá un turno nuevo.", 409);
+      }
       const updated = await tx.schedule.update({
         where: { id },
         data: {
@@ -135,10 +151,12 @@ tallerId: userTaller.tallerId,
         });
       }
       return updated;
-    });
+    }, { timeout: 30000, maxWait: 20000 });
 
     return NextResponse.json(schedule, { status: 200 });
   } catch (error) {
+    const handled = serviceErrorResponse(error);
+    if (handled) return handled;
     console.error("Schedule PUT error:", error);
     return NextResponse.json(
       { error: "No se pudieron guardar los cambios. Reintentá en unos segundos." },
@@ -185,7 +203,18 @@ export async function DELETE(
     }
 
     try {
-      await db.schedule.delete({ where: { id } });
+      await db.$transaction(async (tx) => {
+        const removed = await tx.schedule.delete({ where: { id } });
+        await logAudit(tx, {
+          userId: session.user.id,
+          tallerId: userTaller.tallerId,
+          accion: "SCHEDULE_DELETED",
+          entityType: "SCHEDULE",
+          entityId: id,
+          descripcion: "Turno eliminado",
+          oldValue: { clientId: removed.clientId, vehicleId: removed.vehicleId, fecha: removed.fecha, hora: removed.hora, motivo: removed.motivo, status: removed.status },
+        });
+      });
     } catch (err) {
       // La clave foránea cubre una seña registrada al mismo tiempo que el borrado
       if (prismaCode(err) === "P2003") {

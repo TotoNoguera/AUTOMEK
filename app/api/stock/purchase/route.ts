@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { registerPurchase } from "@/lib/stock";
 import { PurchaseSchema } from "@/lib/validations";
 import { NextRequest, NextResponse } from "next/server";
+import { runIdempotent } from "@/lib/idempotency";
 
 /** Carga de compra (entrada de stock). */
 export async function POST(request: NextRequest) {
@@ -13,12 +14,12 @@ export async function POST(request: NextRequest) {
     const userTaller = await db.userTaller.findFirst({ where: { userId: session.user.id } });
     if (!userTaller) return noTallerResponse();
 
-    const validation = PurchaseSchema.safeParse(await request.json());
+    const body = await request.json();
+    const validation = PurchaseSchema.safeParse(body);
     if (!validation.success) return validationErrorResponse(validation.error);
 
     const actor = { tallerId: userTaller.tallerId, userId: session.user.id };
-    const movement = await db.$transaction((tx) => registerPurchase(tx, actor, validation.data), { timeout: 30000, maxWait: 20000 });
-    return NextResponse.json(movement, { status: 201 });
+    return await runIdempotent({ request, tallerId: actor.tallerId, body, status: 201 }, (tx) => registerPurchase(tx, actor, validation.data));
   } catch (error) {
     const handled = serviceErrorResponse(error);
     if (handled) return handled;

@@ -108,16 +108,19 @@ export async function loginAs(prisma, email) {
   if (session?.user?.email !== email) throw new Error(`No se pudo iniciar sesión como ${email}: ¿está la aplicación de QA corriendo en ${BASE_URL}? (npm run qa:dev)`);
 
   const statuses = {};
-  const api = async (method, urlPath, body) => {
+  /** `extra`: encabezados adicionales y, opcionalmente, `signal` para cortar la respuesta. */
+  const api = async (method, urlPath, body, extra = {}) => {
+    const { signal, ...headers } = extra;
     const r = await fetch(BASE_URL + urlPath, {
       method,
-      headers: { "content-type": "application/json", cookie: cookie() },
+      signal,
+      headers: { "content-type": "application/json", cookie: cookie(), ...headers },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     statuses[r.status] = (statuses[r.status] ?? 0) + 1;
     let d = null;
     try { d = await r.json(); } catch { /* sin cuerpo */ }
-    return { s: r.status, d };
+    return { s: r.status, d, replayed: r.headers.get("idempotent-replayed") === "true" };
   };
   api.userId = session.user.id;
   api.statuses = statuses;

@@ -314,6 +314,11 @@ export default function QuoteDetailPage() {
             <Card className="mb-8">
               <CardContent>
                 <form onSubmit={guard(handleSaveEdit)} className="space-y-4">
+                  {quote.status === "APROBADO" && (
+                    <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-300">
+                      Este presupuesto está aprobado. Si cambiás algo y guardás, vuelve a Pendiente: vas a tener que aprobarlo de nuevo antes de convertirlo en orden.
+                    </p>
+                  )}
                   <div className="space-y-2">
                     {items.map((item, index) => (
                       <div key={index} className="grid grid-cols-12 gap-2 items-start">

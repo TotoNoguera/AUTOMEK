@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { BusinessError, CASH_CLOSED_MESSAGE, isTodayClosed } from "@/lib/cash";
 import { CashMovementEgresoSchema } from "@/lib/validations";
 import { NextRequest, NextResponse } from "next/server";
+import { runIdempotent } from "@/lib/idempotency";
 
 export async function POST(request: NextRequest) {
   try {
@@ -27,9 +28,8 @@ export async function POST(request: NextRequest) {
 
     const { categoria, monto, descripcion } = validation.data;
 
-    let cashMovement;
     try {
-      cashMovement = await db.$transaction(async (tx) => {
+      return await runIdempotent({ request, tallerId: userTaller.tallerId, body, status: 201 }, async (tx) => {
         if (await isTodayClosed(tx, userTaller.tallerId)) {
           throw new BusinessError(CASH_CLOSED_MESSAGE, 409);
         }
@@ -60,8 +60,6 @@ tallerId: userTaller.tallerId,
       }
       throw err;
     }
-
-    return NextResponse.json(cashMovement, { status: 201 });
   } catch (error) {
     console.error("CashMovements egreso POST error:", error);
     return NextResponse.json(

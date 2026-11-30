@@ -1,10 +1,14 @@
 import { HTMLAttributes, TdHTMLAttributes, ThHTMLAttributes } from "react";
 import { cn } from "@/lib/utils";
 
-export function Table({ className, ...props }: HTMLAttributes<HTMLTableElement>) {
+// En pantallas angostas la última columna (las acciones) queda fija a la derecha mientras se desliza la tabla
+const STICKY_ACTIONS =
+  "max-md:[&_tr>*:last-child]:sticky max-md:[&_tr>*:last-child]:right-0 max-md:[&_tr>*:last-child]:bg-carbon-850 max-md:[&_tr>*:last-child]:px-2 max-md:[&_tr>*:last-child]:shadow-[-10px_0_10px_-10px_rgb(0_0_0/0.9)]";
+
+export function Table({ className, stickyActions, ...props }: HTMLAttributes<HTMLTableElement> & { stickyActions?: boolean }) {
   return (
     <div className="overflow-x-auto rounded-xl border border-carbon-700">
-      <table className={cn("w-full border-collapse text-sm", className)} {...props} />
+      <table className={cn("w-full border-collapse text-sm", stickyActions && STICKY_ACTIONS, className)} {...props} />
     </div>
   );
 }

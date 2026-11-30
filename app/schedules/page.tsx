@@ -421,7 +421,7 @@ export default function SchedulesPage() {
           <EmptyState icon={CalendarDays} title="No hay turnos para este día" />
         </Card>
       ) : (
-        <Table>
+        <Table stickyActions>
           <Thead>
             <tr>
               <Th>Hora</Th>

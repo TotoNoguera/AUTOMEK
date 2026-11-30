@@ -19,6 +19,7 @@ import { Table, Thead, Tbody, Tr, Th, Td } from "@/components/ui/Table";
 import { EmptyState, Skeleton } from "@/components/ui/EmptyState";
 import { StatCard } from "@/components/common/StatCard";
 import { formatDateAR, formatDateOnly, todayAR } from "@/lib/dates";
+import { REPLAYED_MESSAGE, UNCERTAIN_MESSAGE, sendOnce, wasReplayed } from "@/lib/idempotent-fetch";
 
 interface PaymentMethod {
   id: string;
@@ -145,7 +146,7 @@ export default function CashMovementsPage() {
   const loadWorkOrders = useCallback(async () => {
     try {
       const response = await fetch("/api/work-orders");
-      if (response.ok) setWorkOrders(await response.json());
+      if (response.ok) setWorkOrders(((await response.json()) as Array<WorkOrderOption & { anuladaAt?: string | null }>).filter((wo) => !wo.anuladaAt));
     } catch (error) {
       console.error("Error loading work orders:", error);
     }
@@ -206,23 +207,19 @@ export default function CashMovementsPage() {
   async function handleIngresoSubmit(e: React.FormEvent) {
     e.preventDefault();
     try {
-      const response = await fetch("/api/cash-movements/ingreso", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
+      const response = await sendOnce("/api/cash-movements/ingreso", {
           workOrderId: ingresoWorkOrderId || undefined,
           methodId: ingresoMethodId,
           monto: moneyValue(ingresoMonto),
           descripcion: ingresoDescripcion || undefined,
-        }),
-      });
+        });
       if (response.ok) {
         setIngresoWorkOrderId("");
         setIngresoMethodId("");
         setIngresoMonto("");
         setIngresoDescripcion("");
         setShowIngreso(false);
-        showToast("Ingreso registrado correctamente", "success");
+        showToast(wasReplayed(response) ? REPLAYED_MESSAGE : "Ingreso registrado correctamente", wasReplayed(response) ? "info" : "success");
         loadMovements();
         loadTodaySummary();
         loadWorkOrders();
@@ -231,28 +228,24 @@ export default function CashMovementsPage() {
         showToast(`Error: ${error.error}`, "error");
       }
     } catch (error) {
-      showToast("Error registrando ingreso", "error");
+      showToast(UNCERTAIN_MESSAGE, "error");
     }
   }
 
   async function handleEgresoSubmit(e: React.FormEvent) {
     e.preventDefault();
     try {
-      const response = await fetch("/api/cash-movements/egreso", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
+      const response = await sendOnce("/api/cash-movements/egreso", {
           categoria: egresoCategoria,
           monto: moneyValue(egresoMonto),
           descripcion: egresoDescripcion || undefined,
-        }),
-      });
+        });
       if (response.ok) {
         setEgresoCategoria("");
         setEgresoMonto("");
         setEgresoDescripcion("");
         setShowEgreso(false);
-        showToast("Egreso registrado correctamente", "success");
+        showToast(wasReplayed(response) ? REPLAYED_MESSAGE : "Egreso registrado correctamente", wasReplayed(response) ? "info" : "success");
         loadMovements();
         loadTodaySummary();
       } else {
@@ -260,7 +253,7 @@ export default function CashMovementsPage() {
         showToast(`Error: ${error.error}`, "error");
       }
     } catch (error) {
-      showToast("Error registrando egreso", "error");
+      showToast(UNCERTAIN_MESSAGE, "error");
     }
   }
 
@@ -299,7 +292,7 @@ export default function CashMovementsPage() {
 
       {summary && (
         <div className="mb-6">
-          <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
+          <div className="grid grid-cols-1 gap-4 min-[480px]:grid-cols-2 md:grid-cols-4">
             <StatCard label="Saldo Inicial (hoy)" value={formatCurrency(summary.dia.saldoInicial)} tone="neutral" />
             <StatCard label="Ingresos de Hoy" value={formatCurrency(summary.dia.ingresos)} tone="success" />
             <StatCard label="Egresos de Hoy" value={formatCurrency(summary.dia.egresos)} tone="danger" />
@@ -439,7 +432,7 @@ export default function CashMovementsPage() {
           <EmptyState icon={Wallet} title="No hay movimientos registrados" />
         </Card>
       ) : (
-        <Table>
+        <Table stickyActions>
           <Thead>
             <tr>
               <Th>Fecha</Th>

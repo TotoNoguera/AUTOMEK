@@ -1,5 +1,5 @@
 import { auth } from "@/lib/auth";
-import { noTallerResponse, prismaCode, unauthorizedResponse, validationErrorResponse } from "@/lib/api";
+import { adminOnlyResponse, noTallerResponse, prismaCode, unauthorizedResponse, validationErrorResponse } from "@/lib/api";
 import { BusinessError } from "@/lib/cash";
 import { db } from "@/lib/db";
 import { reverseCashMovement } from "@/lib/reversal";
@@ -14,6 +14,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
     const userTaller = await db.userTaller.findFirst({ where: { userId: session.user.id } });
     if (!userTaller) return noTallerResponse();
+    const forbidden = adminOnlyResponse(userTaller);
+    if (forbidden) return forbidden;
 
     const validation = ReversalSchema.safeParse(await request.json());
     if (!validation.success) return validationErrorResponse(validation.error);

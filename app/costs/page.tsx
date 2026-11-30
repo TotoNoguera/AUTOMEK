@@ -18,6 +18,7 @@ import { Badge } from "@/components/ui/Badge";
 import { StatCard } from "@/components/common/StatCard";
 import { Table, Thead, Tbody, Tr, Th, Td } from "@/components/ui/Table";
 import { EmptyState, Skeleton } from "@/components/ui/EmptyState";
+import { REPLAYED_MESSAGE, UNCERTAIN_MESSAGE, sendOnce, wasReplayed } from "@/lib/idempotent-fetch";
 
 interface Cost {
   id: string;
@@ -117,29 +118,28 @@ export default function CostsPage() {
     try {
       const url = editingId ? `/api/costs/${editingId}` : "/api/costs";
       const method = editingId ? "PUT" : "POST";
-      const response = await fetch(url, {
-        method,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          tipo,
-          categoria,
-          descripcion,
-          monto: moneyValue(monto),
-          mes: Number(mes),
-          anio: Number(anio) || defaultAnio,
-        }),
-      });
+      const costo = {
+        tipo,
+        categoria,
+        descripcion,
+        monto: moneyValue(monto),
+        mes: Number(mes),
+        anio: Number(anio) || defaultAnio,
+      };
+      const response = editingId
+        ? await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(costo) })
+        : await sendOnce(url, costo);
       if (response.ok) {
         resetForm();
         setShowForm(false);
-        showToast(editingId ? "Costo actualizado correctamente" : "Costo registrado correctamente", "success");
+        showToast(wasReplayed(response) ? REPLAYED_MESSAGE : editingId ? "Costo actualizado correctamente" : "Costo registrado correctamente", wasReplayed(response) ? "info" : "success");
         loadCosts();
       } else {
         const error = await response.json();
         showToast(`Error: ${error.error}`, "error");
       }
     } catch (error) {
-      showToast("Error guardando costo", "error");
+      showToast(UNCERTAIN_MESSAGE, "error");
     }
   }
 
@@ -151,7 +151,8 @@ export default function CostsPage() {
         showToast("Costo eliminado", "success");
         loadCosts();
       } else {
-        showToast("Error eliminando costo", "error");
+        const error = await response.json().catch(() => null);
+        showToast(error?.error ? `Error: ${error.error}` : "Error eliminando costo", "error");
       }
     } catch (error) {
       showToast("Error eliminando costo", "error");
@@ -249,7 +250,7 @@ export default function CostsPage() {
           <EmptyState icon={Receipt} title="No hay costos registrados para este período" />
         </Card>
       ) : (
-        <Table>
+        <Table stickyActions>
           <Thead>
             <tr>
               <Th>Tipo</Th>

@@ -78,6 +78,9 @@ model Taller {
   // Auditoría
   auditLogs   AuditLog[]
 
+  // Claves de repetición de operaciones
+  idempotencyKeys IdempotencyKey[]
+
   // Stock
   products       Product[]
   stockMovements StockMovement[]
@@ -245,6 +248,10 @@ model WorkOrder {
   motivoIngreso String
   diagnostico   String?
   observaciones String?
+
+  // Orden anulada (creada por error): se conserva con su motivo, no cuenta como deuda y no admite cambios
+  anuladaAt     DateTime?
+  anuladaMotivo String?
 
   kmIngreso  Int?
   kmEgreso   Int?
@@ -662,6 +669,15 @@ enum AuditAction {
   STOCK_RETURNED
   STOCK_POLICY_CHANGED
   CASH_CLOSE_MODE_CHANGED
+
+  // Integridad: cambios que afectan importes
+  WORK_ORDER_UPDATED
+  WORK_ORDER_CANCELLED
+  QUOTE_UPDATED
+  COST_CREATED
+  COST_UPDATED
+  COST_DELETED
+  SCHEDULE_DELETED
 }
 
 model AuditLog {
@@ -794,4 +810,24 @@ model RevokedSession {
 
   @@index([expiresAt])
   @@map("revoked_sessions")
+}
+
+// ============================================================================
+// Integridad — Claves de repetición (idempotencia)
+// ============================================================================
+
+model IdempotencyKey {
+  id          String   @id @default(cuid())
+  tallerId    String
+  taller      Taller   @relation(fields: [tallerId], references: [id], onDelete: Cascade)
+  key         String
+  // Huella de la ruta y los datos: la misma clave no puede usarse para otra operación
+  requestHash String
+  // Respuesta original, para devolverla tal cual ante un reintento
+  status      Int      @default(0)
+  response    String   @default("")
+  createdAt   DateTime @default(now())
+
+  @@unique([tallerId, key])
+  @@map("idempotency_keys")
 }

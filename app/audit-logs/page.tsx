@@ -41,6 +41,14 @@ const ACCION_LABELS: Record<string, string> = {
   DAILY_CLOSE_REOPENED: "Reapertura de Caja",
   CLIENT_CREDIT_UPDATED: "Cuenta Corriente Actualizada",
   SCHEDULE_STATUS_CHANGED: "Estado de Turno Cambiado",
+  SCHEDULE_DELETED: "Turno Eliminado",
+  WORK_ORDER_UPDATED: "Orden Modificada",
+  WORK_ORDER_CANCELLED: "Orden Anulada",
+  QUOTE_UPDATED: "Presupuesto Modificado",
+  COST_CREATED: "Costo Cargado",
+  COST_UPDATED: "Costo Modificado",
+  COST_DELETED: "Costo Eliminado",
+  CASH_CLOSE_MODE_CHANGED: "Modalidad de Cierre Cambiada",
 };
 
 export default function AuditLogsPage() {
@@ -97,6 +105,8 @@ export default function AuditLogsPage() {
           <option value="CASH_MOVEMENT">Movimientos de Caja</option>
           <option value="DAILY_CLOSE">Cierres de Caja</option>
           <option value="CLIENT_CREDIT">Cuenta Corriente</option>
+          <option value="COST">Costos</option>
+          <option value="SCHEDULE">Turnos</option>
         </Select>
         <Button variant="outline" onClick={exportCsv} disabled={logs.length === 0}>
           <Download className="h-4 w-4" /> Exportar CSV
