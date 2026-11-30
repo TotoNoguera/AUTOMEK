@@ -13,6 +13,8 @@ import { useToast } from "@/components/common/ToastProvider";
 import { AppShell } from "@/components/layout/AppShell";
 import { Card, CardContent } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
+import { MoneyInput } from "@/components/ui/MoneyInput";
+import { formatMoneyInput, moneyValue } from "@/lib/money";
 import { Input, Textarea } from "@/components/ui/Input";
 import { KM_ERROR, formatKm, parseKm } from "@/lib/km";
 import { Badge } from "@/components/ui/Badge";
@@ -248,7 +250,7 @@ export default function WorkOrderDetailPage() {
           productId: newItemProductId,
           descripcion: newItemDesc,
           cantidad: Number(newItemCant) || 1,
-          precioUnitario: Number(newItemPrecio) || 0,
+          precioUnitario: moneyValue(newItemPrecio),
         }),
       });
       if (response.ok) {
@@ -546,7 +548,7 @@ export default function WorkOrderDetailPage() {
                             <p className="mb-3 text-sm text-carbon-400">
                               El importe viene completado con el saldo pendiente. Podés bajarlo para un pago parcial o una seña.
                             </p>
-                            <PaymentForm onSubmit={registerPayment} submitLabel="Confirmar Cobro" initialAmount={pendiente.toFixed(2)} />
+                            <PaymentForm onSubmit={registerPayment} submitLabel="Confirmar Cobro" initialAmount={formatMoneyInput(pendiente)} />
                             <button type="button" onClick={() => setShowPayment(false)} className="mt-2 text-xs font-medium text-carbon-400 hover:text-white">
                               Cancelar
                             </button>
@@ -581,7 +583,7 @@ export default function WorkOrderDetailPage() {
           <Card>
             <CardContent>
               <h3 className="mb-3 font-semibold text-white">Agregar Trabajo</h3>
-              <form onSubmit={guard(addItem)} className="grid grid-cols-12 gap-2">
+              <form onSubmit={guard(addItem)} className="grid grid-cols-12 gap-2 items-start">
                 <Input
                   type="text"
                   placeholder="Descripción *"
@@ -600,14 +602,11 @@ export default function WorkOrderDetailPage() {
                   className="col-span-4 sm:col-span-2"
                   required
                 />
-                <Input
-                  type="number"
+                <MoneyInput
                   placeholder="Precio Unit."
-                  min="0"
-                  step="0.01"
                   value={newItemPrecio}
-                  onChange={(e) => setNewItemPrecio(e.target.value)}
-                  className="col-span-6 sm:col-span-3"
+                  onValueChange={setNewItemPrecio}
+                  containerClassName="col-span-6 sm:col-span-3"
                   required
                 />
                 <Button type="submit" loading={submitting} className="col-span-2 sm:col-span-1 px-0">
@@ -623,7 +622,7 @@ export default function WorkOrderDetailPage() {
                       setNewItemProductId(p.id);
                       setNewItemProduct(p);
                       setNewItemDesc(p.nombre);
-                      setNewItemPrecio(String(p.precioVenta));
+                      setNewItemPrecio(formatMoneyInput(p.precioVenta));
                     }}
                     onClear={() => {
                       setNewItemProductId(undefined);

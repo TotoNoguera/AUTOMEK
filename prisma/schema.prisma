@@ -41,6 +41,9 @@ model Taller {
   // Stock: si es false (por defecto) no se permite que un movimiento deje el stock de un producto en negativo
   permitirStockNegativo Boolean @default(false)
 
+  // Caja: cómo cierra este taller. Cambia la presentación; en ambos casos el saldo se acumula entre cierres
+  modalidadCierre ModalidadCierre @default(DIARIO)
+
   createdAt DateTime   @default(now())
   updatedAt DateTime   @updatedAt
 
@@ -465,6 +468,11 @@ model CashMovement {
 // FASE 6+ — Cierre de Caja Diaria
 // ============================================================================
 
+enum ModalidadCierre {
+  DIARIO
+  SEMANAL
+}
+
 enum DailyCloseStatus {
   ABIERTO
   CERRADO
@@ -477,6 +485,8 @@ model DailyClose {
   taller    Taller     @relation(fields: [tallerId], references: [id], onDelete: Cascade)
 
   fecha     DateTime
+  // Primer día incluido en el cierre. null en los cierres anteriores, que cubrían solo `fecha`
+  fechaDesde DateTime?
   estado    DailyCloseStatus @default(ABIERTO)
 
   saldoInicial Float   @default(0)
@@ -651,6 +661,7 @@ enum AuditAction {
   STOCK_CONSUMED
   STOCK_RETURNED
   STOCK_POLICY_CHANGED
+  CASH_CLOSE_MODE_CHANGED
 }
 
 model AuditLog {

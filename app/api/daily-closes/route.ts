@@ -1,8 +1,9 @@
 import { auth } from "@/lib/auth";
 import { unauthorizedResponse, noTallerResponse, validationErrorResponse } from "@/lib/api";
 import { db } from "@/lib/db";
-import { dayRangeAR, todayAR } from "@/lib/dates";
-import { round2 } from "@/lib/money";
+import { lockCashForClose } from "@/lib/cash";
+import { cashSummary } from "@/lib/cash-balance";
+import { todayAR } from "@/lib/dates";
 import { DailyCloseSchema } from "@/lib/validations";
 import { NextRequest, NextResponse } from "next/server";
 
@@ -56,7 +57,7 @@ export async function POST(request: NextRequest) {
     }
 
     const { fecha, notas } = validation.data;
-    // "fecha" es el día del calendario argentino; el rango de movimientos es ese día en hora argentina
+    // "fecha" es el último día incluido (calendario argentino). El cierre cubre todo lo posterior al cierre anterior
     const fechaDate = new Date(`${fecha}T00:00:00.000Z`);
 
     if (fecha > todayAR()) {
@@ -87,31 +88,26 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const previousClose = await db.dailyClose.findFirst({
-      where: { tallerId: userTaller.tallerId, fecha: { lt: fechaDate } },
-      orderBy: { fecha: "desc" },
-    });
-    const saldoInicial = previousClose?.saldoFinal ?? 0;
-
-    const { start, end } = dayRangeAR(fecha);
-
-    const movements = await db.cashMovement.findMany({
-      where: { tallerId: userTaller.tallerId, fecha: { gte: start, lt: end } },
-    });
-    const totalIngresos = round2(
-      movements.filter((m) => m.tipo === "INGRESO").reduce((sum, m) => sum + m.monto, 0)
-    );
-    const totalEgresos = round2(
-      movements.filter((m) => m.tipo === "EGRESO").reduce((sum, m) => sum + m.monto, 0)
-    );
-    const saldoFinal = round2(saldoInicial + totalIngresos - totalEgresos);
-
     try {
       const dailyClose = await db.$transaction(async (tx) => {
+        // Mientras dura el cierre no entra ningún movimiento: lo calculado es exactamente lo que queda cerrado
+        await lockCashForClose(tx, userTaller.tallerId);
+        // Otro cierre pudo confirmarse mientras se esperaba el bloqueo
+        const overlapping = await tx.dailyClose.findFirst({
+          where: { tallerId: userTaller.tallerId, fecha: { gte: fechaDate } },
+          select: { id: true },
+        });
+        if (overlapping) return null;
+
+        // Período completo desde el cierre anterior: incluye los días sin cierre
+        const { periodo } = await cashSummary(tx, userTaller.tallerId, fecha);
+        const { saldoInicial, ingresos: totalIngresos, egresos: totalEgresos, saldoFinal } = periodo;
+
         const created = await tx.dailyClose.create({
           data: {
             tallerId: userTaller.tallerId,
             fecha: fechaDate,
+            fechaDesde: new Date(`${periodo.desde}T00:00:00.000Z`),
             estado: "CERRADO",
             saldoInicial,
             totalIngresos,
@@ -129,12 +125,19 @@ tallerId: userTaller.tallerId,
             accion: "DAILY_CLOSE_CLOSED",
             entityType: "DAILY_CLOSE",
             entityId: created.id,
-            newValue: JSON.stringify({ saldoInicial, totalIngresos, totalEgresos, saldoFinal }),
+            newValue: JSON.stringify({ desde: periodo.desde, hasta: fecha, saldoInicial, totalIngresos, totalEgresos, saldoFinal }),
           },
         });
 
         return created;
-      });
+      }, { timeout: 30000, maxWait: 20000 });
+
+      if (!dailyClose) {
+        return NextResponse.json(
+          { error: "La caja de ese período ya fue cerrada." },
+          { status: 409 }
+        );
+      }
 
       return NextResponse.json(dailyClose, { status: 201 });
     } catch (err) {

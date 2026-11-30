@@ -10,6 +10,8 @@ import { AppShell } from "@/components/layout/AppShell";
 import { PageHeader } from "@/components/common/PageHeader";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
+import { MoneyInput } from "@/components/ui/MoneyInput";
+import { formatMoneyInput, moneyValue } from "@/lib/money";
 import { Input, Select, Textarea } from "@/components/ui/Input";
 import { ProductLink, type ProductOption } from "@/components/stock/ProductLink";
 import { Modal } from "@/components/ui/Modal";
@@ -126,7 +128,7 @@ export default function WorkOrdersPage() {
 
   function selectProduct(index: number, product: ProductOption) {
     const newItems = [...items];
-    newItems[index] = { ...newItems[index], productId: product.id, producto: product, descripcion: product.nombre, precioUnitario: String(product.precioVenta) };
+    newItems[index] = { ...newItems[index], productId: product.id, producto: product, descripcion: product.nombre, precioUnitario: formatMoneyInput(product.precioVenta) };
     setItems(newItems);
   }
 
@@ -155,7 +157,7 @@ export default function WorkOrdersPage() {
     setSelectedVehicleId(vehicle.id);
   }
   const total = items.reduce(
-    (sum, item) => sum + (Number(item.cantidad) || 0) * (Number(item.precioUnitario) || 0),
+    (sum, item) => sum + (Number(item.cantidad) || 0) * moneyValue(item.precioUnitario),
     0
   );
 
@@ -181,7 +183,7 @@ export default function WorkOrdersPage() {
             descripcion: item.descripcion,
             productId: item.productId,
             cantidad: Number(item.cantidad) || 1,
-            precioUnitario: Number(item.precioUnitario) || 0,
+            precioUnitario: moneyValue(item.precioUnitario),
           })),
         }),
       });
@@ -277,7 +279,7 @@ export default function WorkOrdersPage() {
             <h3 className="mb-2 text-sm font-medium text-carbon-200">Ítems / Trabajos</h3>
             <div className="space-y-2">
               {items.map((item, index) => (
-                <div key={index} className="grid grid-cols-12 gap-2">
+                <div key={index} className="grid grid-cols-12 gap-2 items-start">
                   <Input
                     type="text"
                     placeholder="Descripción *"
@@ -296,14 +298,11 @@ export default function WorkOrdersPage() {
                     className="col-span-2"
                     required
                   />
-                  <Input
-                    type="number"
+                  <MoneyInput
                     placeholder="Precio Unit."
-                    min="0"
-                    step="0.01"
                     value={item.precioUnitario}
-                    onChange={(e) => updateItem(index, "precioUnitario", e.target.value)}
-                    className="col-span-3"
+                    onValueChange={(v) => updateItem(index, "precioUnitario", v)}
+                    containerClassName="col-span-3"
                     required
                   />
                   <button

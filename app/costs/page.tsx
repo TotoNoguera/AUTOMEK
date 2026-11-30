@@ -10,6 +10,8 @@ import { AppShell } from "@/components/layout/AppShell";
 import { PageHeader } from "@/components/common/PageHeader";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
+import { MoneyInput } from "@/components/ui/MoneyInput";
+import { formatMoneyInput, moneyValue } from "@/lib/money";
 import { Input, Select } from "@/components/ui/Input";
 import { Modal } from "@/components/ui/Modal";
 import { Badge } from "@/components/ui/Badge";
@@ -104,7 +106,7 @@ export default function CostsPage() {
     setTipo(c.tipo);
     setCategoria(c.categoria);
     setDescripcion(c.descripcion);
-    setMonto(String(c.monto));
+    setMonto(formatMoneyInput(c.monto));
     setMes(c.mes);
     setAnio(String(c.anio));
     setShowForm(true);
@@ -122,7 +124,7 @@ export default function CostsPage() {
           tipo,
           categoria,
           descripcion,
-          monto: Number(monto),
+          monto: moneyValue(monto),
           mes: Number(mes),
           anio: Number(anio) || defaultAnio,
         }),
@@ -200,8 +202,8 @@ export default function CostsPage() {
             </div>
           </div>
           <Input type="text" placeholder="Descripción *" value={descripcion} onChange={(e) => setDescripcion(e.target.value)} required />
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-            <Input type="number" placeholder="Monto *" min="0.01" step="0.01" value={monto} onChange={(e) => setMonto(e.target.value)} required />
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3 items-start">
+            <MoneyInput positive placeholder="Monto *" value={monto} onValueChange={setMonto} required />
             <Select value={mes} onChange={(e) => setMes(parseInt(e.target.value))}>
               {MESES.map((m, i) => (
                 <option key={i + 1} value={i + 1}>

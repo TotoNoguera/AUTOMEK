@@ -10,6 +10,8 @@ import { AppShell } from "@/components/layout/AppShell";
 import { PageHeader } from "@/components/common/PageHeader";
 import { Card, CardContent } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
+import { MoneyInput } from "@/components/ui/MoneyInput";
+import { moneyValue } from "@/lib/money";
 import { Input, Select } from "@/components/ui/Input";
 import { Modal } from "@/components/ui/Modal";
 import { Badge } from "@/components/ui/Badge";
@@ -95,7 +97,7 @@ export default function GoalsPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           tipo,
-          objetivo: Number(objetivo),
+          objetivo: tipo === "INGRESO_MENSUAL" ? moneyValue(objetivo) : Number(objetivo),
           mes: Number(mes),
           anio: Number(anio) || now.year,
           notas: notas || undefined,
@@ -150,21 +152,17 @@ export default function GoalsPage() {
 
       <Modal open={showForm} onClose={() => setShowForm(false)} title="Nueva Meta">
         <form onSubmit={guard(handleSubmit)} className="space-y-4">
-          <div className="grid grid-cols-2 gap-4">
-            <Select value={tipo} onChange={(e) => setTipo(e.target.value)}>
+          <div className="grid grid-cols-2 gap-4 items-start">
+            <Select value={tipo} onChange={(e) => { setTipo(e.target.value); setObjetivo(""); }}>
               <option value="INGRESO_MENSUAL">Ingreso Mensual ($)</option>
               <option value="ORDENES_MENSUALES">Órdenes Mensuales (cantidad)</option>
               <option value="CLIENTES_NUEVOS">Clientes Nuevos (cantidad)</option>
             </Select>
-            <Input
-              type="number"
-              placeholder="Objetivo *"
-              min="0.01"
-              step="0.01"
-              value={objetivo}
-              onChange={(e) => setObjetivo(e.target.value)}
-              required
-            />
+            {tipo === "INGRESO_MENSUAL" ? (
+              <MoneyInput positive placeholder="Objetivo en pesos *" value={objetivo} onValueChange={setObjetivo} required />
+            ) : (
+              <Input type="number" placeholder="Objetivo (cantidad) *" min="1" step="1" value={objetivo} onChange={(e) => setObjetivo(e.target.value)} required />
+            )}
           </div>
           <div className="grid grid-cols-2 gap-4">
             <Select value={mes} onChange={(e) => setMes(parseInt(e.target.value))}>

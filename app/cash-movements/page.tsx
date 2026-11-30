@@ -10,13 +10,15 @@ import { AppShell } from "@/components/layout/AppShell";
 import { PageHeader } from "@/components/common/PageHeader";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
+import { MoneyInput } from "@/components/ui/MoneyInput";
+import { formatMoneyInput, moneyValue } from "@/lib/money";
 import { Input, Select } from "@/components/ui/Input";
 import { Modal } from "@/components/ui/Modal";
 import { Badge } from "@/components/ui/Badge";
 import { Table, Thead, Tbody, Tr, Th, Td } from "@/components/ui/Table";
 import { EmptyState, Skeleton } from "@/components/ui/EmptyState";
 import { StatCard } from "@/components/common/StatCard";
-import { formatDateAR, todayAR } from "@/lib/dates";
+import { formatDateAR, formatDateOnly, todayAR } from "@/lib/dates";
 
 interface PaymentMethod {
   id: string;
@@ -44,6 +46,15 @@ interface CashMovement {
   reversalOfId?: string | null;
   reversedBy?: { id: string } | null;
   motivo?: string | null;
+}
+
+interface CashSummary {
+  modalidad: "DIARIO" | "SEMANAL";
+  hoyCerrado: boolean;
+  /** Hoy: saldo acumulado al comenzar el día, ingresos y egresos de hoy y saldo actual */
+  dia: { saldoInicial: number; ingresos: number; egresos: number; saldoFinal: number };
+  /** Todo lo posterior al último cierre anterior a hoy */
+  periodo: { desde: string; hasta: string; ingresos: number; egresos: number };
 }
 
 const CATEGORIA_LABELS: Record<string, string> = {
@@ -94,25 +105,13 @@ export default function CashMovementsPage() {
   const [egresoMonto, setEgresoMonto] = useState("");
   const [egresoDescripcion, setEgresoDescripcion] = useState("");
 
-  const [todaySummary, setTodaySummary] = useState<{ saldoInicial: number; ingresos: number; egresos: number } | null>(null);
+  const [summary, setSummary] = useState<CashSummary | null>(null);
 
   const loadTodaySummary = useCallback(async () => {
     try {
-      const today = todayAR();
-      const url = new URL("/api/cash-movements", window.location.origin);
-      url.searchParams.set("from", today);
-      url.searchParams.set("to", today);
-      const [movsRes, closesRes] = await Promise.all([fetch(url), fetch("/api/daily-closes")]);
-      const todayMovs: CashMovement[] = movsRes.ok ? await movsRes.json() : [];
-      const closes = closesRes.ok ? await closesRes.json() : [];
-      // Saldo inicial de hoy = saldo final del último cierre ANTERIOR a hoy (el cierre de hoy, si existe, ya incluye los movimientos de hoy)
-      const previousClose = (closes as Array<{ fecha: string; saldoFinal: number }>)
-        .filter((c) => c.fecha.slice(0, 10) < today)
-        .sort((a, b) => b.fecha.localeCompare(a.fecha))[0];
-      const saldoInicial = previousClose ? previousClose.saldoFinal : 0;
-      const ingresos = todayMovs.filter((m) => m.tipo === "INGRESO").reduce((s, m) => s + m.monto, 0);
-      const egresos = todayMovs.filter((m) => m.tipo === "EGRESO").reduce((s, m) => s + m.monto, 0);
-      setTodaySummary({ saldoInicial, ingresos, egresos });
+      // El saldo lo calcula el servidor: último cierre más todos los movimientos posteriores, haya o no cierres diarios
+      const response = await fetch("/api/cash-movements/summary", { cache: "no-store" });
+      setSummary(response.ok ? await response.json() : null);
     } catch (error) {
       console.error("Error loading today's cash summary:", error);
     }
@@ -213,7 +212,7 @@ export default function CashMovementsPage() {
         body: JSON.stringify({
           workOrderId: ingresoWorkOrderId || undefined,
           methodId: ingresoMethodId,
-          monto: Number(ingresoMonto),
+          monto: moneyValue(ingresoMonto),
           descripcion: ingresoDescripcion || undefined,
         }),
       });
@@ -244,7 +243,7 @@ export default function CashMovementsPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           categoria: egresoCategoria,
-          monto: Number(egresoMonto),
+          monto: moneyValue(egresoMonto),
           descripcion: egresoDescripcion || undefined,
         }),
       });
@@ -298,16 +297,30 @@ export default function CashMovementsPage() {
         }
       />
 
-      {todaySummary && (
-        <div className="mb-6 grid grid-cols-2 gap-4 md:grid-cols-4">
-          <StatCard label="Saldo Inicial (hoy)" value={formatCurrency(todaySummary.saldoInicial)} tone="neutral" />
-          <StatCard label="Ingresos de Hoy" value={formatCurrency(todaySummary.ingresos)} tone="success" />
-          <StatCard label="Egresos de Hoy" value={formatCurrency(todaySummary.egresos)} tone="danger" />
-          <StatCard
-            label="Saldo Actual"
-            value={formatCurrency((todaySummary.saldoInicial + todaySummary.ingresos - todaySummary.egresos))}
-            tone="brand"
-          />
+      {summary && (
+        <div className="mb-6">
+          <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
+            <StatCard label="Saldo Inicial (hoy)" value={formatCurrency(summary.dia.saldoInicial)} tone="neutral" />
+            <StatCard label="Ingresos de Hoy" value={formatCurrency(summary.dia.ingresos)} tone="success" />
+            <StatCard label="Egresos de Hoy" value={formatCurrency(summary.dia.egresos)} tone="danger" />
+            <StatCard label="Saldo Actual" value={formatCurrency(summary.dia.saldoFinal)} tone="brand" />
+          </div>
+          {summary.modalidad === "SEMANAL" && !summary.hoyCerrado && (
+            <div className="mt-4">
+              <p className="mb-2 text-sm font-medium text-carbon-200">
+                Semana sin cerrar: del {formatDateOnly(summary.periodo.desde)} al {formatDateOnly(summary.periodo.hasta)}
+              </p>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                <StatCard label="Ingresos del período" value={formatCurrency(summary.periodo.ingresos)} tone="success" />
+                <StatCard label="Egresos del período" value={formatCurrency(summary.periodo.egresos)} tone="danger" />
+                <StatCard label="Resultado del período" value={formatCurrency(summary.periodo.ingresos - summary.periodo.egresos)} tone="brand" />
+              </div>
+            </div>
+          )}
+          <p className="mt-2 text-xs text-carbon-400">
+            El saldo parte del último cierre y suma todos los movimientos posteriores, aunque haya días sin cerrar.
+            {summary.hoyCerrado && " La caja de hoy ya está cerrada: los próximos movimientos se cargan desde mañana."}
+          </p>
         </div>
       )}
 
@@ -343,7 +356,7 @@ export default function CashMovementsPage() {
                 const selected = workOrders.find((wo) => wo.id === id);
                 setIngresoWorkOrderId(id);
                 // Se propone cobrar solo lo que falta (descontando señas y pagos anteriores)
-                setIngresoMonto(selected ? pendienteDe(selected).toFixed(2) : "");
+                setIngresoMonto(selected ? formatMoneyInput(pendienteDe(selected)) : "");
               }}
             >
               <option value="">Sin orden asociada (Anticipo)</option>
@@ -368,8 +381,8 @@ export default function CashMovementsPage() {
               suelto cargado acá no se vincula a ninguna orden.
             </p>
           )}
-          <div className="grid grid-cols-2 gap-4">
-            <Input type="number" placeholder="Monto *" min="0.01" step="0.01" value={ingresoMonto} onChange={(e) => setIngresoMonto(e.target.value)} required />
+          <div className="grid grid-cols-2 gap-4 items-start">
+            <MoneyInput positive placeholder="Monto *" value={ingresoMonto} onValueChange={setIngresoMonto} required />
             <Input type="text" placeholder="Descripción" value={ingresoDescripcion} onChange={(e) => setIngresoDescripcion(e.target.value)} />
           </div>
           <div className="flex justify-end gap-2 pt-2">
@@ -383,7 +396,7 @@ export default function CashMovementsPage() {
 
       <Modal open={showEgreso} onClose={() => setShowEgreso(false)} title="Registrar Egreso">
         <form onSubmit={guard(handleEgresoSubmit)} className="space-y-4">
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-2 gap-4 items-start">
             <Select value={egresoCategoria} onChange={(e) => setEgresoCategoria(e.target.value)} required>
               <option value="">Categoría *</option>
               {EGRESO_CATEGORIAS.map((c) => (
@@ -392,7 +405,7 @@ export default function CashMovementsPage() {
                 </option>
               ))}
             </Select>
-            <Input type="number" placeholder="Monto *" min="0.01" step="0.01" value={egresoMonto} onChange={(e) => setEgresoMonto(e.target.value)} required />
+            <MoneyInput positive placeholder="Monto *" value={egresoMonto} onValueChange={setEgresoMonto} required />
           </div>
           <Input type="text" placeholder="Descripción" value={egresoDescripcion} onChange={(e) => setEgresoDescripcion(e.target.value)} />
           <div className="flex justify-end gap-2 pt-2">

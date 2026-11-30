@@ -3,6 +3,8 @@
 import { useEffect, useState } from "react";
 import { useToast } from "@/components/common/ToastProvider";
 import { Button } from "@/components/ui/Button";
+import { MoneyInput } from "@/components/ui/MoneyInput";
+import { formatMoneyInput, moneyValue, parseMoney } from "@/lib/money";
 import { Input, Label, Select } from "@/components/ui/Input";
 import { Modal } from "@/components/ui/Modal";
 import { useSubmitGuard } from "@/lib/useSubmitGuard";
@@ -63,13 +65,13 @@ export function ProductFormModal({ open, onClose, product, onSaved }: { open: bo
     if (!open) return;
     setForm(
       product
-        ? { nombre: product.nombre, sku: product.sku ?? "", categoria: product.categoria ?? "", unidad: product.unidad, costo: String(product.costo), precioVenta: String(product.precioVenta), stockMinimo: String(product.stockMinimo), stockInicial: "" }
+        ? { nombre: product.nombre, sku: product.sku ?? "", categoria: product.categoria ?? "", unidad: product.unidad, costo: formatMoneyInput(product.costo), precioVenta: formatMoneyInput(product.precioVenta), stockMinimo: String(product.stockMinimo), stockInicial: "" }
         : emptyForm
     );
   }, [open, product]);
 
   const set = (key: keyof FormState) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setForm((f) => ({ ...f, [key]: e.target.value }));
-  const margen = (num(form.precioVenta) ?? 0) - (num(form.costo) ?? 0);
+  const margen = moneyValue(form.precioVenta) - moneyValue(form.costo);
 
   async function submit() {
     const body = {
@@ -77,8 +79,8 @@ export function ProductFormModal({ open, onClose, product, onSaved }: { open: bo
       sku: form.sku || undefined,
       categoria: form.categoria || undefined,
       unidad: form.unidad,
-      costo: num(form.costo) ?? 0,
-      precioVenta: num(form.precioVenta) ?? 0,
+      costo: moneyValue(form.costo),
+      precioVenta: moneyValue(form.precioVenta),
       stockMinimo: num(form.stockMinimo) ?? 0,
       ...(product ? { activo: product.activo } : { stockInicial: num(form.stockInicial) }),
     };
@@ -110,7 +112,7 @@ export function ProductFormModal({ open, onClose, product, onSaved }: { open: bo
             <Input id="p-cat" value={form.categoria} onChange={set("categoria")} maxLength={60} placeholder="Ej: Lubricantes" />
           </div>
         </div>
-        <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+        <div className="grid grid-cols-2 gap-4 sm:grid-cols-4 items-start">
           <div>
             <Label htmlFor="p-unidad">Unidad</Label>
             <Select id="p-unidad" value={form.unidad} onChange={set("unidad")}>
@@ -121,11 +123,11 @@ export function ProductFormModal({ open, onClose, product, onSaved }: { open: bo
           </div>
           <div>
             <Label htmlFor="p-costo">Costo ($)</Label>
-            <Input id="p-costo" type="number" min="0" step="0.01" value={form.costo} onChange={set("costo")} required />
+            <MoneyInput id="p-costo" value={form.costo} onValueChange={(v) => setForm((f) => ({ ...f, costo: v }))} required />
           </div>
           <div>
             <Label htmlFor="p-precio">Precio de venta ($)</Label>
-            <Input id="p-precio" type="number" min="0" step="0.01" value={form.precioVenta} onChange={set("precioVenta")} required />
+            <MoneyInput id="p-precio" value={form.precioVenta} onValueChange={(v) => setForm((f) => ({ ...f, precioVenta: v }))} required />
           </div>
           <div>
             <Label htmlFor="p-min">Stock mínimo</Label>
@@ -165,7 +167,7 @@ export function PurchaseModal({ open, onClose, product, onDone }: { open: boolea
   useEffect(() => {
     if (open && product) {
       setCantidad("");
-      setCosto(String(product.costo));
+      setCosto(formatMoneyInput(product.costo));
       setMotivo("");
     }
   }, [open, product]);
@@ -175,7 +177,7 @@ export function PurchaseModal({ open, onClose, product, onDone }: { open: boolea
 
   async function submit() {
     try {
-      const { ok, data } = await send("/api/stock/purchase", "POST", { productId: product!.id, cantidad: cant, costoUnitario: num(costo), motivo: motivo || undefined });
+      const { ok, data } = await send("/api/stock/purchase", "POST", { productId: product!.id, cantidad: cant, costoUnitario: parseMoney(costo) ?? undefined, motivo: motivo || undefined });
       if (!ok) return showToast(`Error: ${data.error}`, "error");
       showToast("Compra registrada: el stock se actualizó", "success");
       onDone();
@@ -189,14 +191,14 @@ export function PurchaseModal({ open, onClose, product, onDone }: { open: boolea
     <Modal open={open} onClose={onClose} title={`Cargar compra · ${product.nombre}`}>
       <form onSubmit={guard(submit)} className="space-y-4">
         <p className="text-xs text-carbon-400">Stock actual: <span className="font-medium text-carbon-100">{formatQuantity(product.stockActual, product.unidad)}</span></p>
-        <div className="grid grid-cols-2 gap-4">
+        <div className="grid grid-cols-2 gap-4 items-start">
           <div>
             <Label htmlFor="c-cant">Cantidad comprada *</Label>
             <Input id="c-cant" type="number" min="0.001" step="0.001" value={cantidad} onChange={(e) => setCantidad(e.target.value)} required autoFocus />
           </div>
           <div>
             <Label htmlFor="c-costo">Costo unitario ($)</Label>
-            <Input id="c-costo" type="number" min="0" step="0.01" value={costo} onChange={(e) => setCosto(e.target.value)} />
+            <MoneyInput id="c-costo" value={costo} onValueChange={setCosto} />
           </div>
         </div>
         <div>

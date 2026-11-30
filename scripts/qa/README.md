@@ -35,6 +35,7 @@ Para usar otro archivo (por ejemplo la conexión de una branch de ronda): `AUTOM
 | `npm run qa:e2e:stock` | E2E del módulo de stock: productos, compras, ajustes, descuento por orden, faltantes, devoluciones (requiere la app y `qa:seed`). |
 | `npm run qa:e2e:deposits` | E2E de señas de turnos: registro único, traslado a la orden, saldo, Caja, anulaciones, concurrencia y aislamiento (requiere la app y `qa:seed`). |
 | `npm run qa:e2e:km` | E2E de kilometraje: alta, edición, órdenes, turno convertido, valores inválidos y registros existentes (requiere la app y `qa:seed`). |
+| `npm run qa:e2e:cash` | E2E de Caja: importes argentinos, saldo acumulado, cierres diarios y semanales, cierres anteriores, bloqueo entre movimientos y cierre y aislamiento (requiere la app). Crea talleres propios. |
 | `npm run qa:test:integration` | Pruebas de integración del servicio de stock con Vitest contra la base de QA. |
 | `npm run qa:db:checks` | Triggers, CHECK, claves compuestas, concurrencia con conexiones independientes, deadlocks y fuga de estado con pooler. |
 | `npm run qa:verify:migrations [-- --until stock]` | Compara `_prisma_migrations` con los archivos: orden, estado y checksum. |

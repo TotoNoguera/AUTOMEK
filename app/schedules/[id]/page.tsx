@@ -9,6 +9,8 @@ import { useToast } from "@/components/common/ToastProvider";
 import { AppShell } from "@/components/layout/AppShell";
 import { Card, CardContent } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
+import { MoneyInput } from "@/components/ui/MoneyInput";
+import { formatMoneyInput, moneyValue } from "@/lib/money";
 import { Input } from "@/components/ui/Input";
 import { ProductLink, type ProductOption } from "@/components/stock/ProductLink";
 import { Badge } from "@/components/ui/Badge";
@@ -232,7 +234,7 @@ export default function ScheduleDetailPage() {
 
   function selectProduct(index: number, product: ProductOption) {
     const newItems = [...items];
-    newItems[index] = { ...newItems[index], productId: product.id, producto: product, descripcion: product.nombre, precioUnitario: String(product.precioVenta) };
+    newItems[index] = { ...newItems[index], productId: product.id, producto: product, descripcion: product.nombre, precioUnitario: formatMoneyInput(product.precioVenta) };
     setItems(newItems);
   }
 
@@ -252,7 +254,7 @@ export default function ScheduleDetailPage() {
     setItems(newItems);
   }
 
-  const total = items.reduce((sum, item) => sum + (Number(item.cantidad) || 0) * (Number(item.precioUnitario) || 0), 0);
+  const total = items.reduce((sum, item) => sum + (Number(item.cantidad) || 0) * moneyValue(item.precioUnitario), 0);
 
   const deposits = schedule?.payments ?? [];
   const depositTotal = round2(deposits.filter((p) => p.status === "PAGADO").reduce((sum, p) => sum + p.monto, 0));
@@ -270,7 +272,7 @@ export default function ScheduleDetailPage() {
             descripcion: item.descripcion,
             productId: item.productId,
             cantidad: Number(item.cantidad) || 1,
-            precioUnitario: Number(item.precioUnitario) || 0,
+            precioUnitario: moneyValue(item.precioUnitario),
           })),
         }),
       });
@@ -446,7 +448,7 @@ export default function ScheduleDetailPage() {
                   <Input type="text" placeholder="Motivo de ingreso *" value={motivoIngreso} onChange={(e) => setMotivoIngreso(e.target.value)} required />
                   <div className="space-y-2">
                     {items.map((item, index) => (
-                      <div key={index} className="grid grid-cols-12 gap-2">
+                      <div key={index} className="grid grid-cols-12 gap-2 items-start">
                         <Input
                           type="text"
                           placeholder="Descripción *"
@@ -465,14 +467,11 @@ export default function ScheduleDetailPage() {
                           className="col-span-2"
                           required
                         />
-                        <Input
-                          type="number"
+                        <MoneyInput
                           placeholder="Precio Unit."
-                          min="0"
-                          step="0.01"
                           value={item.precioUnitario}
-                          onChange={(e) => updateItem(index, "precioUnitario", e.target.value)}
-                          className="col-span-3"
+                          onValueChange={(v) => updateItem(index, "precioUnitario", v)}
+                          containerClassName="col-span-3"
                           required
                         />
                         <button

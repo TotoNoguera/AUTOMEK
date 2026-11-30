@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { isValidDateString } from "./dates";
 import { KM_ERROR, MAX_KM, parseKm } from "./km";
+import { parseMoney } from "./money";
 
 // Mensajes por defecto de Zod en español, para que ningún error técnico llegue al usuario en inglés.
 z.setErrorMap((issue, ctx) => {
@@ -47,12 +48,16 @@ const quantity = (label: string, min = 0.001, max = MAX_QUANTITY) =>
     .refine(hasAtMostThreeDecimals, `${label} admite hasta 3 decimales`);
 
 const money = (label: string, min = 0) =>
-  z
-    .number({ invalid_type_error: `${label} debe ser un número`, required_error: `${label} es requerido` })
-    .finite(`${label} debe ser un número`)
-    .min(min, min > 0 ? `${label} debe ser mayor a 0` : `${label} no puede ser negativo`)
-    .max(MAX_MONEY, `${label} es demasiado alto`)
-    .refine(hasAtMostTwoDecimals, `${label} admite hasta 2 decimales`);
+  z.preprocess(
+    // Un texto que no sea un importe argentino válido llega como texto y se rechaza; nunca se adivina
+    (v) => (typeof v === "string" ? (parseMoney(v) ?? v) : v),
+    z
+      .number({ invalid_type_error: `${label} debe ser un número`, required_error: `${label} es requerido` })
+      .finite(`${label} debe ser un número`)
+      .min(min, min > 0 ? `${label} debe ser mayor a 0` : `${label} no puede ser negativo`)
+      .max(MAX_MONEY, `${label} es demasiado alto`)
+      .refine(hasAtMostTwoDecimals, `${label} admite hasta 2 decimales`)
+  );
 
 const optionalText = (label: string, max: number) =>
   z
@@ -260,6 +265,10 @@ export const CashMovementEgresoSchema = z.object({
 export const DailyCloseSchema = z.object({
   fecha: dateString,
   notas: optionalText("Notas", 500),
+});
+
+export const TallerCajaSchema = z.object({
+  modalidadCierre: z.enum(["DIARIO", "SEMANAL"], { required_error: "Elegí la modalidad de cierre" }),
 });
 
 export const ClientCreditPaymentSchema = z.object({

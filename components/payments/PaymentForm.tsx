@@ -3,6 +3,8 @@
 import { useEffect, useState } from "react";
 import { useSubmitGuard } from "@/lib/useSubmitGuard";
 import { Button } from "@/components/ui/Button";
+import { MoneyInput } from "@/components/ui/MoneyInput";
+import { moneyValue } from "@/lib/money";
 import { Input, Label, Select } from "@/components/ui/Input";
 
 interface PaymentMethod {
@@ -49,7 +51,7 @@ export function PaymentForm({
 
   async function handle(e: React.FormEvent) {
     e.preventDefault();
-    const ok = await onSubmit({ methodId, monto: Number(monto), nota: nota || undefined });
+    const ok = await onSubmit({ methodId, monto: moneyValue(monto), nota: nota || undefined });
     if (ok) {
       setMonto("");
       setNota("");
@@ -57,10 +59,10 @@ export function PaymentForm({
   }
 
   return (
-    <form onSubmit={guard(handle)} className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+    <form onSubmit={guard(handle)} className="grid grid-cols-1 gap-3 sm:grid-cols-2 items-start">
       <div>
         <Label htmlFor="pago-monto">Importe</Label>
-        <Input id="pago-monto" type="number" min="0.01" step="0.01" placeholder="Importe *" value={monto} onChange={(e) => setMonto(e.target.value)} required />
+        <MoneyInput positive id="pago-monto" placeholder="Importe *" value={monto} onValueChange={setMonto} required />
       </div>
       <div>
         <Label htmlFor="pago-metodo">Medio de pago</Label>

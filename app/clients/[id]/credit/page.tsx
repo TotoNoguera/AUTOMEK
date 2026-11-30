@@ -10,6 +10,8 @@ import { useToast } from "@/components/common/ToastProvider";
 import { AppShell } from "@/components/layout/AppShell";
 import { Card, CardContent } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
+import { MoneyInput } from "@/components/ui/MoneyInput";
+import { moneyValue } from "@/lib/money";
 import { Input } from "@/components/ui/Input";
 import { Skeleton } from "@/components/ui/EmptyState";
 
@@ -64,7 +66,7 @@ export default function ClientCreditPage() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          monto: Number(monto),
+          monto: moneyValue(monto),
           observaciones: observaciones || undefined,
         }),
       });
@@ -122,14 +124,11 @@ export default function ClientCreditPage() {
               <CardContent>
                 <h3 className="mb-4 font-semibold text-white">Registrar Pago</h3>
                 <form onSubmit={guard(handleSubmit)} className="space-y-4">
-                  <div className="grid grid-cols-2 gap-4">
-                    <Input
-                      type="number"
+                  <div className="grid grid-cols-2 gap-4 items-start">
+                    <MoneyInput positive
                       placeholder="Monto *"
-                      min="0.01"
-                      step="0.01"
                       value={monto}
-                      onChange={(e) => setMonto(e.target.value)}
+                      onValueChange={setMonto}
                       required
                     />
                     <Input
