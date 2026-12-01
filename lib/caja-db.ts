@@ -2,6 +2,7 @@
 import { createHash } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { inicioPendiente, totalesCaja } from "./caja";
+import { libroDeCaja } from "./caja-saldo";
 import { BusinessError, lockCashForClose } from "./cash";
 import { logAudit } from "./audit";
 import { dateStringAR } from "./dates";
@@ -34,7 +35,7 @@ export function vistaMovimiento(m: MovimientoCompleto) {
 export type VistaMovimiento = ReturnType<typeof vistaMovimiento>;
 
 async function datosDeInicio(tx: Tx, tallerId: string) {
-  const anteriores = await tx.dailyClose.findMany({ where: { tallerId, numero: null }, select: { fecha: true, closedAt: true } });
+  const anteriores = await tx.dailyClose.findMany({ where: { tallerId, numero: null }, select: { fecha: true, fechaDesde: true, closedAt: true, saldoFinal: true } });
   const fijado = (await tx.cajaInicio.findUnique({ where: { tallerId }, select: { desde: true } }))?.desde ?? null;
   return { anteriores, fijado };
 }
@@ -63,6 +64,22 @@ export async function movimientosPendientes(tx: Tx, tallerId: string) {
     where: { tallerId, closeId: null, ...(desde ? { fecha: { gte: desde } } : {}) },
     include: MOVIMIENTO_INCLUDE,
     orderBy: [{ fecha: "desc" }, { id: "desc" }],
+  });
+}
+
+/** Saldo y estado de cada movimiento del taller. Solo lectura. */
+export async function libroDelTaller(tx: Tx, tallerId: string) {
+  const { anteriores, fijado } = await datosDeInicio(tx, tallerId);
+  const manuales = await tx.dailyClose.findMany({ where: { tallerId, numero: { not: null } }, select: { id: true, numero: true, anuladoAt: true } });
+  const movimientos = await tx.cashMovement.findMany({
+    where: { tallerId },
+    select: { id: true, tipo: true, monto: true, fecha: true, closeId: true, reversalOfId: true },
+  });
+  return libroDeCaja({
+    anteriores,
+    fijado,
+    nuevos: manuales.map((c) => ({ id: c.id, numero: c.numero!, anulado: c.anuladoAt !== null })),
+    movimientos,
   });
 }
 

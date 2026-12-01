@@ -1,7 +1,8 @@
 import { auth } from "@/lib/auth";
 import { unauthorizedResponse, noTallerResponse } from "@/lib/api";
 import { totalesCaja } from "@/lib/caja";
-import { etapaDeCaja, huellaPendiente, movimientosPendientes, proximoNumero, ultimoCierreVigente, vistaMovimiento } from "@/lib/caja-db";
+import { etapaDeCaja, huellaPendiente, libroDelTaller, movimientosPendientes, proximoNumero, ultimoCierreVigente, vistaMovimiento } from "@/lib/caja-db";
+import { todayAR } from "@/lib/dates";
 import { db } from "@/lib/db";
 import { NextResponse } from "next/server";
 
@@ -26,7 +27,16 @@ export async function GET() {
       async (tx) => {
         const pendientes = await movimientosPendientes(tx, tallerId);
         const numero = await proximoNumero(tx, tallerId);
+        const libro = await libroDelTaller(tx, tallerId);
         return {
+          // Saldo calculado al leer: no se guarda ni interviene en el cierre
+          saldo: {
+            actual: libro.saldoActual,
+            periodo: libro.periodo,
+            hoy: libro.delDia(todayAR()),
+            arrancaEnCero: libro.arrancaEnCero,
+            sinCierreAnterior: libro.sinCierreAnterior,
+          },
           ultimoCierre: await ultimoCierreVigente(tx, tallerId),
           etapa: await etapaDeCaja(tx, tallerId),
           ...totalesCaja(pendientes),

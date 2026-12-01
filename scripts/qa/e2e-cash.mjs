@@ -414,7 +414,7 @@ s = await caja(C);
 check(tot(s) === "25/0/0/25/1" && s.movimientos[0].id === recientes[0], "el período pendiente arranca después del último cierre anterior; el día que quedó afuera no entra", `${tot(s)}`);
 check(s.ultimoCierre.numero === null && s.ultimoCierre.dia === day(-8), "muestra el último cierre anterior", JSON.stringify(s.ultimoCierre));
 l = await lista(C);
-check(l.length === 2 && l.every((c) => c.historico && !c.puedeDeshacer && c.cantidad === null && !("saldoFinal" in c) && !("saldoInicial" in c)), "los anteriores se listan sin saldos y sin deshacer", JSON.stringify(l[0]));
+check(l.length === 2 && l.every((c) => c.historico && !c.puedeDeshacer && c.cantidad === null) && l.map((c) => `${c.saldoInicial}>${c.saldoFinal}`).join() === "1000>1050,0>1000", "los anteriores se listan con sus saldos guardados y sin deshacer", JSON.stringify(l[0]));
 let d = await detalle(C, l.find((c) => c.dia === day(-8)).id);
 check(d.reconstruido === true && d.coincide === true && d.movimientos.map((m) => m.id).join() === viejos[2], "detalle reconstruido por fechas que coincide", JSON.stringify([d.coincide, d.movimientos.length]));
 check((await resumen(C, day(-10), TODAY)).resultado === 1775, "el resumen por fechas incluye todo, también lo que ningún cierre incluyó");
@@ -572,6 +572,49 @@ await db.dailyClose.create({ data: { tallerId: V.id, fecha: new Date(`${day(-1)}
 await fijar(V, at(day(-4)));
 s = await caja(V);
 check(tot(s) === "0/0/0/0/0" && s.etapa.esPeriodoActual === false, "un cierre anterior posterior al punto configurado manda: no revive nada", `${tot(s)} ${JSON.stringify(s.etapa)}`);
+
+section("Saldo e historial completo: se calculan al leer y no modifican nada");
+const historial = async (t) => ok(await t.api("GET", "/api/cash-movements/historial"), "historial de movimientos").d;
+const S = await newTaller("SALDO");
+const incluido = await on(S, -10, "I", 1000);
+const sinCierre = [await on(S, -9, "I", 700), await on(S, -9, "E", 90)];
+await on(S, -8, "I", 50);
+for (const [offset, ini, ing, fin] of [[-10, 0, 1000, 1000], [-8, 1000, 50, 1050]]) {
+  await db.dailyClose.create({ data: { tallerId: S.id, fecha: new Date(`${day(offset)}T00:00:00.000Z`), estado: "CERRADO", saldoInicial: ini, totalIngresos: ing, totalEgresos: 0, saldoFinal: fin, closedAt: at(day(offset), "20:00") } });
+}
+ok(await ingreso(S, "200"), "nuevo");
+const todoAntes = async () => JSON.stringify([await movimientosDe(S), await db.dailyClose.findMany({ where: { tallerId: S.id }, orderBy: { id: "asc" } })]);
+const fotoS = await todoAntes();
+s = await caja(S);
+let h = await historial(S);
+await lista(S);
+check((await todoAntes()) === fotoS, "consultar saldo, historial y cierres no modifica ningún dato");
+check(s.saldo.actual === 1250 && s.saldo.hoy.saldoInicial === 1050 && s.saldo.hoy.ingresos === 200 && s.saldo.periodo.saldoInicial === 1050, "saldo: último cierre anterior más lo posterior", JSON.stringify(s.saldo));
+check(s.saldo.sinCierreAnterior.cantidad === 2 && s.saldo.sinCierreAnterior.neto === 610, "los movimientos sin cierre anterior se informan y no se suman", JSON.stringify(s.saldo.sinCierreAnterior));
+check(h.length === 5 && sinCierre.every((id) => { const m = h.find((x) => x.id === id); return m.estado.tipo === "sin-cierre-anterior" && !m.enSaldo; }), "el historial muestra todos los movimientos e identifica los sin cierre anterior", JSON.stringify(h.map((m) => m.estado.tipo)));
+check(h.find((x) => x.id === incluido).estado.tipo === "cierre-anterior" && h.filter((x) => x.estado.tipo === "sin-cerrar").length === 1, "cada movimiento indica su estado de cierre");
+r = await S.api("POST", `/api/cash-movements/${sinCierre[1]}/reverse`, { motivo: "reconciliación pendiente" });
+s = await caja(S);
+check(r.s === 201 && s.saldo.actual === 1250, "anular un movimiento sin cierre anterior no cambia el saldo", `${r.s} ${s.saldo.actual}`);
+const s1 = ok(await close(S), "cierre").d;
+ok(await egreso(S, "30"), "nuevo");
+const s2 = ok(await close(S), "otro cierre el mismo día").d;
+l = await lista(S);
+const saldosDe = (id) => { const c = l.find((x) => x.id === id); return `${c.saldoInicial}>${c.saldoFinal}`; };
+check(saldosDe(s1.id) === "1050>1250" && saldosDe(s2.id) === "1250>1220" && (await caja(S)).saldo.actual === 1220, "los cierres nuevos encadenan su saldo", `${saldosDe(s1.id)} ${saldosDe(s2.id)}`);
+ok(await undo(S, s2.id), "deshacer");
+l = await lista(S);
+check(saldosDe(s2.id) === "null>null" && saldosDe(s1.id) === "1050>1250" && (await caja(S)).saldo.actual === 1220, "deshacer no cambia el saldo y el cierre deshecho no muestra saldos", saldosDe(s2.id));
+h = await historial(S);
+check(h.find((x) => x.estado.tipo === "cierre")?.estado.numero === 1, "el historial indica el número de cierre");
+const otroS = await newTaller("SALDO-OTRO");
+const hAjeno = await historial(otroS);
+check(hAjeno.length === 0 && (await caja(otroS)).saldo.actual === 0, "otro taller no ve ningún movimiento ni saldo ajeno");
+const anonimo = await fetch(`${BASE_URL}/api/cash-movements/historial`, { redirect: "manual" });
+check(anonimo.status === 401, "sin sesión el historial responde 401", String(anonimo.status));
+const lector = await newTaller("SALDO-LECTOR", "usuario");
+check((await lector.api("GET", "/api/cash-movements/historial")).s === 200 && (await caja(lector)).puedeCerrar === false, "un usuario no administrador puede consultar y no puede cerrar");
+check((await caja(P)).saldo.arrancaEnCero === true && (await historial(Q)).some((m) => m.estado.tipo === "antes-de-etapa") === false, "el punto de partida solo afecta al taller que lo tiene configurado");
 
 section("Borrar un taller completo de prueba sigue funcionando con cierres");
 const Z = await newTaller("Z");

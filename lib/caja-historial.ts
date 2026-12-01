@@ -5,7 +5,8 @@
 // que su detalle se RECONSTRUYE por fechas y puede no coincidir con esos totales. Nunca se recalculan ni se modifican.
 import type { DailyClose } from "@prisma/client";
 import { totalesCaja } from "./caja";
-import { cierreDeshacible, inicioPendienteDelTaller, MOVIMIENTO_INCLUDE, vistaMovimiento, type VistaMovimiento } from "./caja-db";
+import { cierreDeshacible, inicioPendienteDelTaller, libroDelTaller, MOVIMIENTO_INCLUDE, vistaMovimiento, type VistaMovimiento } from "./caja-db";
+import type { LibroDeCaja } from "./caja-saldo";
 import { dayRangeAR } from "./dates";
 import type { db as Database } from "./db";
 import { round2 } from "./money";
@@ -14,8 +15,10 @@ type Db = typeof Database;
 
 const dia = (fecha: Date) => fecha.toISOString().slice(0, 10);
 
-function resumenCierre(c: DailyClose, nombres: Map<string, string>, deshacible: string | null) {
+function resumenCierre(c: DailyClose, nombres: Map<string, string>, deshacible: string | null, libro: LibroDeCaja) {
   const historico = c.numero === null;
+  // Los cierres anteriores muestran los saldos que guardaron; los nuevos se calculan al leer (un cierre deshecho no tiene)
+  const saldos = historico ? { inicial: c.saldoInicial, final: c.saldoFinal } : (libro.saldosPorCierre.get(c.id) ?? null);
   const ingresos = c.totalIngresos;
   const egresos = c.totalEgresos;
   return {
@@ -25,6 +28,8 @@ function resumenCierre(c: DailyClose, nombres: Map<string, string>, deshacible: 
     closedAt: c.closedAt?.toISOString() ?? null,
     dia: dia(c.fecha),
     desdeDia: c.fechaDesde ? dia(c.fechaDesde) : null,
+    saldoInicial: saldos?.inicial ?? null,
+    saldoFinal: saldos?.final ?? null,
     ingresos,
     egresos,
     correcciones: c.totalCorrecciones,
@@ -57,13 +62,15 @@ export async function listarCierres(db: Db, tallerId: string, esAdmin: boolean) 
   const deshacible = esAdmin ? await db.$transaction((tx) => cierreDeshacible(tx, tallerId)) : null;
   const cierres = [...manuales, ...anteriores];
   const nombres = await nombresDe(db, cierres);
-  return cierres.map((c) => resumenCierre(c, nombres, deshacible));
+  const libro = await db.$transaction((tx) => libroDelTaller(tx, tallerId));
+  return cierres.map((c) => resumenCierre(c, nombres, deshacible, libro));
 }
 
 export async function detalleCierre(db: Db, tallerId: string, id: string) {
   const cierre = await db.dailyClose.findFirst({ where: { id, tallerId } });
   if (!cierre) return null;
-  const resumen = resumenCierre(cierre, await nombresDe(db, [cierre]), null);
+  const libro = await db.$transaction((tx) => libroDelTaller(tx, tallerId));
+  const resumen = resumenCierre(cierre, await nombresDe(db, [cierre]), null, libro);
 
   if (cierre.numero !== null) {
     const foto = (cierre.detalle as unknown as VistaMovimiento[] | null) ?? [];

@@ -8,8 +8,6 @@ import { NAV_GROUPS, NAV_HOME } from "./navConfig";
 
 function isActive(pathname: string, href: string) {
   if (href === "/dashboard") return pathname === "/dashboard";
-  // Los cierres son una pestaña de Caja
-  if (href === "/cash-movements" && pathname.startsWith("/daily-closes")) return true;
   return pathname === href || pathname.startsWith(href + "/");
 }
 

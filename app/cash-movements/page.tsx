@@ -3,10 +3,11 @@
 import { formatCurrency } from "@/lib/utils";
 import { useSubmitGuard } from "@/lib/useSubmitGuard";
 import { useEffect, useState, useCallback } from "react";
-import { Plus, Minus, Download, Wallet, Lock } from "lucide-react";
+import { Plus, Minus, Download, Wallet, Lock, ArrowDownCircle, ArrowUpCircle, PiggyBank } from "lucide-react";
 import { useToast } from "@/components/common/ToastProvider";
 import { AppShell } from "@/components/layout/AppShell";
 import { PageHeader } from "@/components/common/PageHeader";
+import { StatCard } from "@/components/common/StatCard";
 import { Card, CardContent } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { MoneyInput } from "@/components/ui/MoneyInput";
@@ -15,10 +16,10 @@ import { Input, Select } from "@/components/ui/Input";
 import { Modal } from "@/components/ui/Modal";
 import { EmptyState, Skeleton } from "@/components/ui/EmptyState";
 import { CajaTabs } from "@/components/caja/CajaTabs";
-import { Totales, fechaHora, plural, type TotalesVista } from "@/components/caja/Totales";
-import { CATEGORIA_LABELS, ListaMovimientos, exportarMovimientos } from "@/components/caja/Movimientos";
-import type { VistaMovimiento } from "@/lib/caja-db";
-import { formatDateOnly, dateStringAR, todayAR } from "@/lib/dates";
+import { plural } from "@/components/caja/Totales";
+import { detallePeriodo, notaFueraDeSaldo, tituloPeriodo, useCaja, useCierreDeCaja } from "@/components/caja/CierreDeCaja";
+import { CATEGORIA_LABELS, TablaMovimientos, exportarMovimientos, type MovimientoFila } from "@/components/caja/Movimientos";
+import { todayAR } from "@/lib/dates";
 import { REPLAYED_MESSAGE, UNCERTAIN_MESSAGE, sendOnce, wasReplayed } from "@/lib/idempotent-fetch";
 
 interface PaymentMethod {
@@ -36,26 +37,18 @@ interface WorkOrderOption {
   payments: Array<{ monto: number; status: string }>;
 }
 
-interface CajaAhora extends TotalesVista {
-  ultimoCierre: { numero: number | null; closedAt: string | null; dia: string } | null;
-  /** Solo en talleres con un punto de partida configurado */
-  etapa: { desde: string; esPeriodoActual: boolean } | null;
-  cantidad: number;
-  /** Registros pendientes, incluidos los movimientos anulados y sus anulaciones */
-  registros: number;
-  corte: string;
-  movimientos: VistaMovimiento[];
-  puedeCerrar: boolean;
-}
+const FILTROS_ESTADO = [
+  { value: "", label: "Todos los estados" },
+  { value: "sin-cerrar", label: "Sin cerrar" },
+  { value: "cerrados", label: "Incluidos en un cierre" },
+  { value: "sin-cierre-anterior", label: "Sin cierre anterior" },
+  { value: "antes-de-etapa", label: "Anteriores a la nueva etapa" },
+];
 
-function textoUltimoCierre(cierre: CajaAhora["ultimoCierre"]) {
-  if (!cierre) return "Todavía no hiciste ningún cierre";
-  // Un cierre anterior pudo hacerse días después de la fecha que cubría: en ese caso se muestra la fecha que cubría
-  if (cierre.numero === null && (!cierre.closedAt || dateStringAR(new Date(cierre.closedAt)) !== cierre.dia)) {
-    return `Cierre del ${formatDateOnly(cierre.dia)}`;
-  }
-  return cierre.closedAt ? fechaHora(cierre.closedAt) : formatDateOnly(cierre.dia);
-}
+const coincideEstado = (m: MovimientoFila, filtro: string) =>
+  !filtro || (filtro === "cerrados" ? m.estado?.tipo === "cierre" || m.estado?.tipo === "cierre-anterior" : m.estado?.tipo === filtro);
+
+const registros = (n: number) => `${n} ${n === 1 ? "registro" : "registros"}`;
 
 const EGRESO_CATEGORIAS = [
   "COMPRA_REPUESTOS",
@@ -74,7 +67,6 @@ export default function CashMovementsPage() {
   const { showToast } = useToast();
   const [methods, setMethods] = useState<PaymentMethod[]>([]);
   const [workOrders, setWorkOrders] = useState<WorkOrderOption[]>([]);
-  const [loading, setLoading] = useState(true);
 
   const [showIngreso, setShowIngreso] = useState(false);
   const [showEgreso, setShowEgreso] = useState(false);
@@ -88,29 +80,29 @@ export default function CashMovementsPage() {
   const [egresoMonto, setEgresoMonto] = useState("");
   const [egresoDescripcion, setEgresoDescripcion] = useState("");
 
-  const [caja, setCaja] = useState<CajaAhora | null>(null);
-  const [showCierre, setShowCierre] = useState(false);
-  const [notas, setNotas] = useState("");
+  // El servidor calcula lo pendiente y el saldo
+  const { caja, cargando, cargar: loadCaja } = useCaja();
 
-  // El servidor calcula lo pendiente: todo lo que todavía no está en un cierre
-  const loadCaja = useCallback(async (): Promise<CajaAhora | null> => {
+  const [historial, setHistorial] = useState<MovimientoFila[] | null>(null);
+  const [cargandoHistorial, setCargandoHistorial] = useState(true);
+  const [tipoFilter, setTipoFilter] = useState("");
+  const [estadoFilter, setEstadoFilter] = useState("");
+
+  const loadHistorial = useCallback(async () => {
     try {
-      const response = await fetch("/api/cash-movements/summary", { cache: "no-store" });
-      const data = response.ok ? ((await response.json()) as CajaAhora) : null;
-      setCaja(data);
-      return data;
+      const response = await fetch("/api/cash-movements/historial", { cache: "no-store" });
+      setHistorial(response.ok ? await response.json() : null);
     } catch (error) {
-      console.error("Error loading cash summary:", error);
-      setCaja(null);
-      return null;
+      console.error("Error loading movements:", error);
+      setHistorial(null);
     } finally {
-      setLoading(false);
+      setCargandoHistorial(false);
     }
   }, []);
 
   useEffect(() => {
-    loadCaja();
-  }, [loadCaja]);
+    loadHistorial();
+  }, [loadHistorial]);
 
   // Se vuelve a pedir después de cobrar o anular: el saldo pendiente de cada orden cambia
   const loadWorkOrders = useCallback(async () => {
@@ -135,35 +127,16 @@ export default function CashMovementsPage() {
     loadWorkOrders();
   }, [loadWorkOrders]);
 
-  async function abrirCierre() {
-    // Se vuelve a leer al abrir la confirmación: lo que se muestra es lo que se va a cerrar
-    const actual = await loadCaja();
-    if (actual && actual.registros > 0) setShowCierre(true);
-    else if (!actual) showToast("No se pudo leer la Caja. Reintentá en unos segundos.", "error");
-  }
-
-  async function confirmarCierre() {
-    if (!caja) return;
-    try {
-      const response = await sendOnce("/api/daily-closes", { corte: caja.corte, notas: notas || undefined });
-      if (response.ok) {
-        const cierre = await response.json();
-        setShowCierre(false);
-        setNotas("");
-        showToast(
-          wasReplayed(response) ? `El cierre n.º ${cierre.numero} ya había quedado guardado: no se duplicó.` : `Cierre n.º ${cierre.numero} guardado. Empieza un período nuevo.`,
-          wasReplayed(response) ? "info" : "success"
-        );
-      } else {
-        // Si la Caja cambió, la confirmación queda abierta con los importes actualizados
-        showToast(`Error: ${(await response.json()).error}`, "error");
-      }
-    } catch {
-      showToast("No pudimos confirmar si se cerró. Revisá tu conexión y volvé a tocar el botón: no se va a duplicar.", "error");
-    }
-    await loadCaja();
+  function recargar() {
+    loadCaja();
+    loadHistorial();
     loadWorkOrders();
   }
+
+  const cierre = useCierreDeCaja(caja, loadCaja, () => {
+    loadHistorial();
+    loadWorkOrders();
+  });
 
   function pendienteDe(wo: WorkOrderOption) {
     const pagado = wo.payments
@@ -188,8 +161,7 @@ export default function CashMovementsPage() {
         setIngresoDescripcion("");
         setShowIngreso(false);
         showToast(wasReplayed(response) ? REPLAYED_MESSAGE : "Ingreso registrado correctamente", wasReplayed(response) ? "info" : "success");
-        loadCaja();
-        loadWorkOrders();
+        recargar();
       } else {
         const error = await response.json();
         showToast(`Error: ${error.error}`, "error");
@@ -212,8 +184,8 @@ export default function CashMovementsPage() {
         setEgresoMonto("");
         setEgresoDescripcion("");
         setShowEgreso(false);
-        showToast(wasReplayed(response) ? REPLAYED_MESSAGE : "Gasto registrado correctamente", wasReplayed(response) ? "info" : "success");
-        loadCaja();
+        showToast(wasReplayed(response) ? REPLAYED_MESSAGE : "Egreso registrado correctamente", wasReplayed(response) ? "info" : "success");
+        recargar();
       } else {
         const error = await response.json();
         showToast(`Error: ${error.error}`, "error");
@@ -224,71 +196,100 @@ export default function CashMovementsPage() {
   }
 
   const sinMovimientos = !caja || caja.registros === 0;
+  const visibles = (historial ?? []).filter((m) => (!tipoFilter || m.tipo === tipoFilter) && coincideEstado(m, estadoFilter));
+  const nota = caja ? notaFueraDeSaldo(caja) : null;
+  // Los estados propios de datos anteriores solo se ofrecen si el taller tiene movimientos así
+  const filtrosDisponibles = FILTROS_ESTADO.filter(
+    (f) => (f.value !== "sin-cierre-anterior" && f.value !== "antes-de-etapa") || historial?.some((m) => m.estado?.tipo === f.value)
+  );
 
   return (
     <AppShell>
-      <PageHeader title="Caja" />
+      <PageHeader
+        title="Caja y Movimientos"
+        description="Ingresos y egresos de tu taller"
+        actions={
+          <>
+            <Button variant="success" onClick={() => { setShowIngreso(true); setShowEgreso(false); }}>
+              <Plus className="h-4 w-4" /> Nuevo Ingreso
+            </Button>
+            <Button variant="danger" onClick={() => { setShowEgreso(true); setShowIngreso(false); }}>
+              <Minus className="h-4 w-4" /> Nuevo Egreso
+            </Button>
+          </>
+        }
+      />
       <CajaTabs />
 
-      {loading ? (
-        <Skeleton className="h-72 w-full max-w-xl" />
+      {cargando ? (
+        <Skeleton className="mb-8 h-64 w-full" />
       ) : !caja ? (
-        <Card className="max-w-xl">
+        <Card className="mb-8">
           <CardContent>
             <p className="text-sm text-carbon-200">No se pudo cargar la Caja.</p>
             <Button variant="outline" className="mt-3" onClick={() => loadCaja()}>Reintentar</Button>
           </CardContent>
         </Card>
       ) : (
-        <Card className="max-w-xl">
-          <CardContent className="space-y-4">
-            <div>
-              <p className="text-sm font-semibold text-white">{caja.etapa?.esPeriodoActual ? "Nueva etapa de Caja" : "Desde el último cierre"}</p>
-              <p className="text-sm text-carbon-300">
-                {caja.etapa?.esPeriodoActual ? `Desde el ${fechaHora(caja.etapa.desde)}` : textoUltimoCierre(caja.ultimoCierre)}
+        <div className="mb-8 space-y-4">
+          <div className="grid grid-cols-1 gap-4 min-[480px]:grid-cols-2 xl:grid-cols-4">
+            <StatCard className="tabular-nums" icon={Wallet} label="Saldo Inicial (hoy)" value={formatCurrency(caja.saldo.hoy.saldoInicial)} tone="neutral" />
+            <StatCard className="tabular-nums" icon={ArrowUpCircle} label="Ingresos de Hoy" value={formatCurrency(caja.saldo.hoy.ingresos)} tone="success" />
+            <StatCard className="tabular-nums" icon={ArrowDownCircle} label="Egresos de Hoy" value={formatCurrency(caja.saldo.hoy.egresos)} tone="danger" />
+            <StatCard className="border-brand-500/60 tabular-nums shadow-glow" icon={PiggyBank} label="Saldo Actual" value={formatCurrency(caja.saldo.actual)} tone="brand" />
+          </div>
+
+          <Card>
+            <CardContent className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-base font-semibold text-white">{tituloPeriodo(caja)}</h2>
+                  <p className="mt-0.5 text-sm text-carbon-400">
+                    {detallePeriodo(caja)} · {sinMovimientos ? "no hay movimientos para cerrar" : `${plural(caja.cantidad)} sin cerrar`}
+                  </p>
+                </div>
+                {caja.puedeCerrar ? (
+                  <Button onClick={cierre.abrir} disabled={sinMovimientos}>
+                    <Lock className="h-4 w-4" /> Cerrar Caja
+                  </Button>
+                ) : (
+                  <p className="text-xs text-carbon-400">Solo un administrador del taller puede cerrar la Caja.</p>
+                )}
+              </div>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                <StatCard className="bg-carbon-900 tabular-nums" label="Ingresos sin cerrar" value={formatCurrency(caja.ingresos)} />
+                <StatCard className="bg-carbon-900 tabular-nums" label="Egresos sin cerrar" value={formatCurrency(caja.egresos)} />
+                <StatCard className="bg-carbon-900 tabular-nums" label="Resultado sin cerrar" value={formatCurrency(caja.resultado)} />
+              </div>
+              {caja.correcciones !== 0 && (
+                <p className="text-sm text-carbon-300">El resultado incluye anulaciones de movimientos anteriores por {formatCurrency(caja.correcciones)}.</p>
+              )}
+              {nota && <p className="text-sm text-amber-300">{nota}</p>}
+            </CardContent>
+          </Card>
+
+          <p className="text-xs text-carbon-400">
+            {caja.saldo.arrancaEnCero
+              ? "El saldo arranca en $0 al comenzar la nueva etapa de Caja y suma los movimientos posteriores, estén o no cerrados."
+              : "El saldo parte del último cierre anterior y suma todos los movimientos posteriores, estén o no cerrados."}{" "}
+            Cerrar Caja guarda los movimientos: no retira ni mueve dinero.
+          </p>
+
+          {caja.saldo.sinCierreAnterior.cantidad > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3">
+              <p className="min-w-0 flex-1 text-sm text-amber-300">
+                Hay {registros(caja.saldo.sinCierreAnterior.cantidad)} sin cierre anterior (neto {formatCurrency(caja.saldo.sinCierreAnterior.neto)}).
+                Se muestran en el historial y no están sumados al saldo.
               </p>
-            </div>
-            <Totales totales={caja} />
-            <p className="text-sm text-carbon-300">
-              {sinMovimientos ? (caja.etapa?.esPeriodoActual ? "Todavía no hay movimientos en esta etapa." : "No hay movimientos desde el último cierre.") : `${plural(caja.cantidad)} sin cerrar`}
-            </p>
-            <div className="grid grid-cols-2 gap-3">
-              <Button size="lg" variant="success" onClick={() => { setShowIngreso(true); setShowEgreso(false); }}>
-                <Plus className="h-4 w-4" /> Ingreso
-              </Button>
-              <Button size="lg" variant="danger" onClick={() => { setShowEgreso(true); setShowIngreso(false); }}>
-                <Minus className="h-4 w-4" /> Gasto
+              <Button variant="outline" size="sm" onClick={() => { setEstadoFilter("sin-cierre-anterior"); setTipoFilter(""); }}>
+                Ver esos movimientos
               </Button>
             </div>
-            {caja.puedeCerrar ? (
-              <Button size="lg" className="w-full" onClick={abrirCierre} disabled={sinMovimientos}>
-                <Lock className="h-4 w-4" /> Cerrar Caja
-              </Button>
-            ) : (
-              <p className="text-center text-xs text-carbon-400">Solo un administrador del taller puede cerrar la Caja.</p>
-            )}
-          </CardContent>
-        </Card>
+          )}
+        </div>
       )}
 
-      <Modal open={showCierre && caja !== null} onClose={() => setShowCierre(false)} title="Cerrar Caja">
-        {caja && (
-          <form onSubmit={guard(confirmarCierre)} className="space-y-4">
-            <p className="text-sm text-carbon-300">{plural(caja.cantidad)} sin cerrar</p>
-            <Totales totales={caja} />
-            <p className="rounded-lg border border-carbon-700 bg-carbon-900 px-3 py-2 text-sm text-carbon-200">
-              Cerrar Caja guarda los movimientos, no retira ni mueve dinero.
-            </p>
-            <Input type="text" placeholder="Nota (opcional)" value={notas} onChange={(e) => setNotas(e.target.value)} maxLength={500} />
-            <div className="flex justify-end gap-2">
-              <Button type="button" variant="secondary" onClick={() => setShowCierre(false)}>
-                Cancelar
-              </Button>
-              <Button type="submit" loading={submitting} disabled={caja.registros === 0}>Confirmar cierre</Button>
-            </div>
-          </form>
-        )}
-      </Modal>
+      {cierre.modal}
 
       <Modal open={showIngreso} onClose={() => setShowIngreso(false)} title="Registrar Ingreso">
         <form onSubmit={guard(handleIngresoSubmit)} className="space-y-4">
@@ -338,7 +339,7 @@ export default function CashMovementsPage() {
         </form>
       </Modal>
 
-      <Modal open={showEgreso} onClose={() => setShowEgreso(false)} title="Registrar Gasto">
+      <Modal open={showEgreso} onClose={() => setShowEgreso(false)} title="Registrar Egreso">
         <form onSubmit={guard(handleEgresoSubmit)} className="space-y-4">
           <div className="grid grid-cols-2 gap-4 items-start">
             <Select value={egresoCategoria} onChange={(e) => setEgresoCategoria(e.target.value)} required>
@@ -356,26 +357,55 @@ export default function CashMovementsPage() {
             <Button type="button" variant="secondary" onClick={() => setShowEgreso(false)}>
               Cancelar
             </Button>
-            <Button type="submit" loading={submitting} variant="danger">Registrar Gasto</Button>
+            <Button type="submit" loading={submitting} variant="danger">Registrar Egreso</Button>
           </div>
         </form>
       </Modal>
 
-      {caja && caja.movimientos.length > 0 ? (
-        <section className="mt-8 max-w-3xl">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-            <h2 className="text-lg font-semibold text-white">Movimientos sin cerrar</h2>
-            <Button variant="outline" size="sm" onClick={() => exportarMovimientos(`caja-sin-cerrar-${todayAR()}.csv`, caja.movimientos)}>
-              <Download className="h-4 w-4" /> Exportar CSV
-            </Button>
-          </div>
-          <ListaMovimientos movimientos={caja.movimientos} onAnulado={() => { loadCaja(); loadWorkOrders(); }} />
-        </section>
-      ) : caja ? (
-        <Card className="mt-8 max-w-xl">
-          <EmptyState icon={Wallet} title="Todavía no hay movimientos en este período" />
+      <h2 className="mb-4 text-lg font-semibold text-white">Historial de Movimientos</h2>
+      <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col gap-3 sm:flex-row">
+          <Select aria-label="Filtrar por tipo" value={tipoFilter} onChange={(e) => setTipoFilter(e.target.value)} className="sm:w-56">
+            <option value="">Todos los movimientos</option>
+            <option value="INGRESO">Solo Ingresos</option>
+            <option value="EGRESO">Solo Egresos</option>
+          </Select>
+          <Select aria-label="Filtrar por estado de cierre" value={estadoFilter} onChange={(e) => setEstadoFilter(e.target.value)} className="sm:w-56">
+            {filtrosDisponibles.map((f) => (
+              <option key={f.value} value={f.value}>
+                {f.label}
+              </option>
+            ))}
+          </Select>
+        </div>
+        <Button variant="outline" onClick={() => exportarMovimientos(`movimientos-caja-${todayAR()}.csv`, visibles)} disabled={visibles.length === 0}>
+          <Download className="h-4 w-4" /> Exportar CSV
+        </Button>
+      </div>
+
+      {cargandoHistorial ? (
+        <div className="space-y-2">
+          {Array.from({ length: 6 }).map((_, i) => (
+            <Skeleton key={i} className="h-12 w-full" />
+          ))}
+        </div>
+      ) : historial === null ? (
+        <Card>
+          <CardContent>
+            <p className="text-sm text-carbon-200">No se pudo cargar el historial.</p>
+            <Button variant="outline" className="mt-3" onClick={loadHistorial}>Reintentar</Button>
+          </CardContent>
         </Card>
-      ) : null}
+      ) : visibles.length === 0 ? (
+        <Card>
+          <EmptyState icon={Wallet} title={historial.length === 0 ? "No hay movimientos registrados" : "Ningún movimiento coincide con el filtro"} />
+        </Card>
+      ) : (
+        <>
+          <p className="mb-2 text-xs text-carbon-400">{registros(visibles.length)}</p>
+          <TablaMovimientos movimientos={visibles} onAnulado={recargar} />
+        </>
+      )}
     </AppShell>
   );
 }

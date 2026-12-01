@@ -37,6 +37,7 @@
     "qa:e2e:km": "node scripts/qa/run-qa.mjs -- node scripts/qa/e2e-km.mjs",
     "qa:e2e:cash": "node scripts/qa/run-qa.mjs -- node scripts/qa/e2e-cash.mjs",
     "qa:e2e:integridad": "node scripts/qa/run-qa.mjs -- node scripts/qa/e2e-integridad.mjs",
+    "qa:e2e:cash-integridad": "node scripts/qa/run-qa.mjs -- node scripts/qa/e2e-cash-integridad.mjs",
     "qa:e2e:permissions": "node scripts/qa/run-qa.mjs -- node scripts/qa/e2e-permissions.mjs",
     "accounts:provision": "node scripts/accounts/provision.mjs",
     "accounts:seed-demo": "node scripts/accounts/seed-demo.mjs"

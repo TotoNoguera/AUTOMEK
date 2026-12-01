@@ -1,20 +1,21 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Download } from "lucide-react";
+import { ArrowDownCircle, ArrowUpCircle, Download, ListChecks, PiggyBank, Wallet } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { PageHeader } from "@/components/common/PageHeader";
+import { StatCard } from "@/components/common/StatCard";
 import { Card, CardContent } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
-import { Skeleton } from "@/components/ui/EmptyState";
+import { EmptyState, Skeleton } from "@/components/ui/EmptyState";
 import { CajaTabs } from "@/components/caja/CajaTabs";
-import { Totales, fechaHora, plural, type TotalesVista } from "@/components/caja/Totales";
-import { ListaMovimientos, exportarMovimientos } from "@/components/caja/Movimientos";
+import { fechaHora, type TotalesVista } from "@/components/caja/Totales";
+import { TablaMovimientos, exportarMovimientos } from "@/components/caja/Movimientos";
 import type { VistaMovimiento } from "@/lib/caja-db";
 import { rangoResumen, type PresetResumen } from "@/lib/caja";
 import { formatDateOnly, todayAR } from "@/lib/dates";
-import { cn } from "@/lib/utils";
+import { cn, formatCurrency } from "@/lib/utils";
 
 interface Resumen extends TotalesVista {
   desde: string;
@@ -38,7 +39,6 @@ export default function ResumenCajaPage() {
   const [hasta, setHasta] = useState(() => todayAR());
   const [resumen, setResumen] = useState<Resumen | null>(null);
   const [error, setError] = useState("");
-  const [verMovimientos, setVerMovimientos] = useState(false);
   // Si se cambia de opción rápido, una respuesta anterior que llega tarde se descarta
   const pedido = useRef(0);
 
@@ -65,75 +65,76 @@ export default function ResumenCajaPage() {
 
   return (
     <AppShell>
-      <PageHeader title="Caja" />
+      <PageHeader title="Resumen de Caja" description="Ingresos y egresos entre dos fechas" />
       <CajaTabs />
 
-      <div className="max-w-xl">
-        <div className="mb-4 flex flex-wrap gap-2" role="group" aria-label="Período del resumen">
-          {OPCIONES.map((o) => (
-            <button
-              key={o.preset}
-              type="button"
-              aria-pressed={preset === o.preset}
-              onClick={() => setPreset(o.preset)}
-              className={cn(
-                "rounded-full border px-3 py-1.5 text-sm font-medium transition-colors",
-                preset === o.preset ? "border-brand-500 bg-brand-700 text-white" : "border-carbon-600 text-carbon-200 hover:bg-carbon-800"
-              )}
-            >
-              {o.label}
-            </button>
-          ))}
-        </div>
-
-        {preset === "rango" && (
-          <div className="mb-4 grid grid-cols-2 gap-3">
-            <label className="text-xs text-carbon-300">
-              Desde
-              <Input type="date" className="mt-1" value={desde} onChange={(e) => setDesde(e.target.value)} />
-            </label>
-            <label className="text-xs text-carbon-300">
-              Hasta
-              <Input type="date" className="mt-1" value={hasta} onChange={(e) => setHasta(e.target.value)} />
-            </label>
-          </div>
-        )}
-
-        {error ? (
-          <Card><CardContent><p className="text-sm text-amber-400">{error}</p></CardContent></Card>
-        ) : !resumen ? (
-          <Skeleton className="h-52 w-full" />
-        ) : (
-          <Card>
-            <CardContent className="space-y-4">
-              <p className="text-sm font-semibold text-white">
-                Del {formatDateOnly(resumen.desde)} al {formatDateOnly(resumen.hasta)}
-              </p>
-              <Totales totales={resumen} resultadoLabel="Resultado neto" />
-              <p className="text-sm text-carbon-300">{plural(resumen.cantidad)}</p>
-              <p className="text-xs text-carbon-400">Se calcula por la fecha de cada movimiento. No depende de tus cierres.</p>
-              {resumen.inicioEtapa && (
-                <p className="rounded-lg border border-carbon-700 bg-carbon-900 px-3 py-2 text-xs text-carbon-200">
-                  Este rango incluye actividad anterior a la nueva etapa de Caja, que empezó el {fechaHora(resumen.inicioEtapa)}.
-                </p>
-              )}
-            </CardContent>
-          </Card>
-        )}
+      <div className="mb-4 flex flex-wrap gap-2" role="group" aria-label="Período del resumen">
+        {OPCIONES.map((o) => (
+          <button
+            key={o.preset}
+            type="button"
+            aria-pressed={preset === o.preset}
+            onClick={() => setPreset(o.preset)}
+            className={cn(
+              "rounded-full border px-3 py-1.5 text-sm font-medium transition-colors",
+              preset === o.preset ? "border-brand-500 bg-brand-700 text-white" : "border-carbon-600 text-carbon-200 hover:bg-carbon-800"
+            )}
+          >
+            {o.label}
+          </button>
+        ))}
       </div>
 
-      {resumen && resumen.movimientos.length > 0 && (
-        <section className="mt-6 max-w-3xl">
-          <div className="mb-3 flex flex-wrap gap-2">
-            <Button variant="secondary" size="sm" onClick={() => setVerMovimientos((v) => !v)} aria-expanded={verMovimientos}>
-              {verMovimientos ? "Ocultar movimientos" : "Ver movimientos"}
-            </Button>
-            <Button variant="outline" size="sm" onClick={() => exportarMovimientos(`caja-${resumen.desde}-a-${resumen.hasta}.csv`, resumen.movimientos)}>
+      {preset === "rango" && (
+        <div className="mb-4 grid max-w-xl grid-cols-2 gap-3">
+          <label className="text-xs text-carbon-300">
+            Desde
+            <Input type="date" className="mt-1" value={desde} onChange={(e) => setDesde(e.target.value)} />
+          </label>
+          <label className="text-xs text-carbon-300">
+            Hasta
+            <Input type="date" className="mt-1" value={hasta} onChange={(e) => setHasta(e.target.value)} />
+          </label>
+        </div>
+      )}
+
+      {error ? (
+        <Card><CardContent><p className="text-sm text-amber-400">{error}</p></CardContent></Card>
+      ) : !resumen ? (
+        <Skeleton className="h-52 w-full" />
+      ) : (
+        <>
+          <p className="mb-3 text-sm font-semibold text-white">
+            Del {formatDateOnly(resumen.desde)} al {formatDateOnly(resumen.hasta)}
+          </p>
+          <div className="grid grid-cols-1 gap-4 min-[480px]:grid-cols-2 xl:grid-cols-4">
+            <StatCard className="tabular-nums" icon={ArrowUpCircle} label="Ingresos" value={formatCurrency(resumen.ingresos)} tone="success" />
+            <StatCard className="tabular-nums" icon={ArrowDownCircle} label="Egresos" value={formatCurrency(resumen.egresos)} tone="danger" />
+            <StatCard className="border-brand-500/60 tabular-nums shadow-glow" icon={PiggyBank} label="Resultado neto" value={formatCurrency(resumen.resultado)} tone="brand" />
+            <StatCard className="tabular-nums" icon={ListChecks} label="Movimientos vigentes" value={String(resumen.cantidad)} />
+          </div>
+          {resumen.correcciones !== 0 && (
+            <p className="mt-3 text-sm text-carbon-300">El resultado incluye anulaciones de movimientos anteriores por {formatCurrency(resumen.correcciones)}.</p>
+          )}
+          <p className="mt-2 text-xs text-carbon-400">Se calcula por la fecha de cada movimiento. No depende de tus cierres ni es el saldo de Caja.</p>
+          {resumen.inicioEtapa && (
+            <p className="mt-3 rounded-lg border border-carbon-700 bg-carbon-900 px-3 py-2 text-xs text-carbon-200">
+              Este rango incluye actividad anterior a la nueva etapa de Caja, que empezó el {fechaHora(resumen.inicioEtapa)}.
+            </p>
+          )}
+
+          <div className="mb-4 mt-8 flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-lg font-semibold text-white">Movimientos del período</h2>
+            <Button variant="outline" onClick={() => exportarMovimientos(`caja-${resumen.desde}-a-${resumen.hasta}.csv`, resumen.movimientos)} disabled={resumen.movimientos.length === 0}>
               <Download className="h-4 w-4" /> Exportar CSV
             </Button>
           </div>
-          {verMovimientos && <ListaMovimientos movimientos={resumen.movimientos} onAnulado={cargar} />}
-        </section>
+          {resumen.movimientos.length === 0 ? (
+            <Card><EmptyState icon={Wallet} title="No hay movimientos en estas fechas" /></Card>
+          ) : (
+            <TablaMovimientos movimientos={resumen.movimientos} onAnulado={cargar} />
+          )}
+        </>
       )}
     </AppShell>
   );

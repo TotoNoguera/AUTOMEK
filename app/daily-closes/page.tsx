@@ -1,31 +1,37 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { History, Printer, Undo2 } from "lucide-react";
+import { Fragment, useCallback, useEffect, useState } from "react";
+import { History, Lock, Printer, Undo2 } from "lucide-react";
 import { useToast } from "@/components/common/ToastProvider";
 import { AppShell } from "@/components/layout/AppShell";
 import { PrintTallerLogo } from "@/components/common/TallerLogo";
 import { PageHeader } from "@/components/common/PageHeader";
+import { StatCard } from "@/components/common/StatCard";
 import { Card, CardContent } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { Modal } from "@/components/ui/Modal";
 import { Badge } from "@/components/ui/Badge";
+import { Table, Thead, Tbody, Tr, Th, Td } from "@/components/ui/Table";
 import { EmptyState, Skeleton } from "@/components/ui/EmptyState";
 import { CajaTabs } from "@/components/caja/CajaTabs";
-import { Totales, fechaHora, plural } from "@/components/caja/Totales";
-import { ListaMovimientos } from "@/components/caja/Movimientos";
+import { fechaHora, plural } from "@/components/caja/Totales";
+import { detallePeriodo, notaFueraDeSaldo, tituloPeriodo, useCaja, useCierreDeCaja } from "@/components/caja/CierreDeCaja";
+import { TablaMovimientos } from "@/components/caja/Movimientos";
 import type { CierreResumen } from "@/lib/caja-historial";
 import type { VistaMovimiento } from "@/lib/caja-db";
 import { formatDateOnly } from "@/lib/dates";
 import { sendOnce, wasReplayed } from "@/lib/idempotent-fetch";
 import { useSubmitGuard } from "@/lib/useSubmitGuard";
-import { cn } from "@/lib/utils";
+import { cn, formatCurrency } from "@/lib/utils";
 
 type Detalle = CierreResumen & { reconstruido: boolean; coincide: boolean; movimientos: VistaMovimiento[] };
 
 const periodo = (c: CierreResumen) =>
   c.desdeDia && c.desdeDia !== c.dia ? `${formatDateOnly(c.desdeDia)} al ${formatDateOnly(c.dia)}` : formatDateOnly(c.dia);
+
+const importe = (valor: number | null) => (valor === null ? "—" : formatCurrency(valor));
+const CIFRA = "whitespace-nowrap text-right tabular-nums";
 
 /** Qué va a pasar al deshacer. Cuenta registros, incluidos los movimientos anulados y sus anulaciones. */
 function textoDeshacer(numero: number | null, delCierre: number, pendientes: number) {
@@ -43,15 +49,7 @@ export default function CierresPage() {
   const [detalle, setDetalle] = useState<Detalle | null>(null);
   const [deshacer, setDeshacer] = useState<{ cierre: CierreResumen; pendientes: number } | null>(null);
   const [motivo, setMotivo] = useState("");
-  const [inicioEtapa, setInicioEtapa] = useState<string | null>(null);
-
-  useEffect(() => {
-    // Solo los talleres con un punto de partida configurado muestran la marca de nueva etapa
-    fetch("/api/cash-movements/summary", { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => setInicioEtapa(data?.etapa?.desde ?? null))
-      .catch(() => setInicioEtapa(null));
-  }, []);
+  const { caja, cargando, cargar: cargarCaja } = useCaja();
 
   const cargar = useCallback(async () => {
     try {
@@ -68,6 +66,11 @@ export default function CierresPage() {
     cargar();
   }, [cargar]);
 
+  const nuevoCierre = useCierreDeCaja(caja, cargarCaja, () => {
+    setAbierto(null);
+    cargar();
+  });
+
   async function verDetalle(id: string) {
     setDetalle(null);
     setAbierto(id);
@@ -82,14 +85,13 @@ export default function CierresPage() {
   }
 
   async function pedirDeshacer(cierre: CierreResumen) {
-    try {
-      const response = await fetch("/api/cash-movements/summary", { cache: "no-store" });
-      if (!response.ok) throw new Error();
-      setMotivo("");
-      setDeshacer({ cierre, pendientes: (await response.json()).registros });
-    } catch {
+    const actual = await cargarCaja();
+    if (!actual) {
       showToast("No se pudo leer la Caja. Reintentá en unos segundos.", "error");
+      return;
     }
+    setMotivo("");
+    setDeshacer({ cierre, pendientes: actual.registros });
   }
 
   async function confirmarDeshacer() {
@@ -107,57 +109,69 @@ export default function CierresPage() {
       showToast("No pudimos confirmar si se deshizo. Revisá tu conexión y volvé a tocar el botón: no se va a repetir.", "error");
     }
     await cargar();
+    await cargarCaja();
   }
 
   const manuales = cierres?.filter((c) => !c.historico) ?? [];
   const anteriores = cierres?.filter((c) => c.historico) ?? [];
+  const inicioEtapa = caja?.etapa?.desde ?? null;
+  const sinMovimientos = !caja || caja.registros === 0;
+  const nota = caja ? notaFueraDeSaldo(caja) : null;
 
-  function tarjeta(c: CierreResumen) {
+  function separador(titulo: string, texto?: string) {
+    return (
+      <tr className="bg-carbon-900">
+        <td colSpan={6} className="px-4 py-2">
+          <p className="text-xs font-semibold uppercase tracking-wide text-carbon-300">{titulo}</p>
+          {texto && <p className="mt-0.5 text-xs text-carbon-400">{texto}</p>}
+        </td>
+      </tr>
+    );
+  }
+
+  function fila(c: CierreResumen) {
     const desplegado = abierto === c.id;
     return (
-      <li key={c.id}>
-        <Card className={cn(c.anulado && "border-amber-500/40")}>
-          <CardContent className="space-y-3">
-            <div className="flex flex-wrap items-start justify-between gap-2">
-              <div>
-                <h3 className="text-sm font-semibold text-white">
-                  {c.historico ? `Cierre del ${periodo(c)}` : `Cierre n.º ${c.numero}`}
-                </h3>
-                <p className="text-xs text-carbon-400">
-                  {c.closedAt ? `${c.historico ? "Hecho el " : ""}${fechaHora(c.closedAt)}` : "Sin hora registrada"}
-                  {c.cerradoPor ? ` · ${c.cerradoPor}` : ""}
-                </p>
-              </div>
-              {c.anulado && <Badge variant="warning">Anulado</Badge>}
-            </div>
-
-            <div className={cn(c.anulado && "opacity-70")}>
-              <Totales totales={c} />
-            </div>
-            <p className="text-sm text-carbon-300">
-              {c.cantidad === null ? "Cierre anterior: no guardó la cantidad de movimientos" : plural(c.cantidad)}
+      <Fragment key={c.id}>
+        <Tr className={cn("align-top", c.anulado && "bg-amber-500/5")}>
+          <Td className="min-w-[15rem]">
+            <p className="font-medium text-white">{c.historico ? periodo(c) : `Cierre n.º ${c.numero} · ${periodo(c)}`}</p>
+            <p className="mt-0.5 text-xs text-carbon-400">
+              {c.closedAt ? `Hecho el ${fechaHora(c.closedAt)}` : "Sin hora registrada"}
+              {c.cerradoPor ? ` · ${c.cerradoPor}` : ""}
+              {c.cantidad !== null ? ` · ${plural(c.cantidad)}` : ""}
             </p>
-            {c.notas && <p className="break-words text-xs text-carbon-400">Nota: {c.notas}</p>}
+            {c.notas && <p className="mt-0.5 break-words text-xs text-carbon-400">Nota: {c.notas}</p>}
             {c.anulado && (
-              <p className="break-words rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-300">
+              <p className="mt-1 max-w-sm break-words text-xs text-amber-300">
                 Deshecho el {fechaHora(c.anulado.fecha)}
                 {c.anulado.por ? ` por ${c.anulado.por}` : ""}. Motivo: {c.anulado.motivo}. Sus movimientos volvieron a quedar sin cerrar.
               </p>
             )}
-
-            <div className="no-print flex flex-wrap gap-2">
-              <Button variant="secondary" size="sm" aria-expanded={desplegado} onClick={() => (desplegado ? setAbierto(null) : verDetalle(c.id))}>
+            <div className="no-print mt-2 flex flex-wrap gap-x-4 gap-y-1">
+              <button type="button" aria-expanded={desplegado} onClick={() => (desplegado ? setAbierto(null) : verDetalle(c.id))} className="text-xs font-medium text-brand-400 hover:underline">
                 {desplegado ? "Ocultar movimientos" : "Ver movimientos"}
-              </Button>
+              </button>
               {c.puedeDeshacer && (
-                <Button variant="outline" size="sm" onClick={() => pedirDeshacer(c)}>
-                  <Undo2 className="h-4 w-4" /> Deshacer último cierre
-                </Button>
+                <button type="button" onClick={() => pedirDeshacer(c)} className="inline-flex items-center gap-1 text-xs font-medium text-amber-400 hover:underline">
+                  <Undo2 className="h-3 w-3" /> Deshacer último cierre
+                </button>
               )}
             </div>
-
-            {desplegado &&
-              (!detalle || detalle.id !== c.id ? (
+          </Td>
+          <Td className={cn(CIFRA, "text-carbon-300")}>{importe(c.saldoInicial)}</Td>
+          <Td className={cn(CIFRA, "text-emerald-400")}>{formatCurrency(c.ingresos)}</Td>
+          <Td className={cn(CIFRA, "text-red-400")}>{formatCurrency(c.egresos)}</Td>
+          <Td className={cn(CIFRA, "font-semibold text-white")}>
+            {importe(c.saldoFinal)}
+            {c.correcciones !== 0 && <span className="mt-0.5 block text-xs font-normal text-carbon-400">Anulaciones anteriores: {formatCurrency(c.correcciones)}</span>}
+          </Td>
+          <Td>{c.anulado ? <Badge variant="warning">ANULADO</Badge> : <Badge variant="neutral">CERRADO</Badge>}</Td>
+        </Tr>
+        {desplegado && (
+          <tr>
+            <td colSpan={6} className="bg-carbon-900 px-4 py-3">
+              {!detalle || detalle.id !== c.id ? (
                 <Skeleton className="h-24 w-full" />
               ) : (
                 <div className="space-y-2">
@@ -170,32 +184,31 @@ export default function CierresPage() {
                   {detalle.movimientos.length === 0 ? (
                     <p className="text-sm text-carbon-400">No hay movimientos para esas fechas.</p>
                   ) : (
-                    <ListaMovimientos movimientos={detalle.movimientos} onAnulado={c.anulado ? undefined : () => verDetalle(c.id)} />
+                    <TablaMovimientos
+                      movimientos={detalle.movimientos}
+                      onAnulado={c.anulado ? undefined : () => { verDetalle(c.id); cargarCaja(); }}
+                    />
                   )}
                 </div>
-              ))}
-          </CardContent>
-        </Card>
-      </li>
+              )}
+            </td>
+          </tr>
+        )}
+      </Fragment>
     );
   }
 
-  // Marca informativa: no es un cierre y no tiene importes
-  const marcaEtapa = inicioEtapa && (
-    <div className="mt-4 rounded-xl border border-dashed border-carbon-600 px-4 py-3">
-      <p className="text-sm font-semibold text-white">Inicio de la nueva etapa de Caja</p>
-      <p className="mt-1 text-xs text-carbon-300">
-        {fechaHora(inicioEtapa)}. La actividad anterior se conserva completa: podés consultarla por fechas en Resumen.
-      </p>
-    </div>
-  );
+  const marcaEtapa = inicioEtapa
+    ? separador("Inicio de la nueva etapa de Caja", `${fechaHora(inicioEtapa)}. La actividad anterior se conserva completa en el historial.`)
+    : null;
 
   return (
     <AppShell>
       <PrintTallerLogo />
       <PageHeader
         className="no-print"
-        title="Caja"
+        title="Cierre de Caja"
+        description="Cerrá la caja cuando quieras y consultá el historial"
         actions={
           <Button variant="secondary" onClick={() => window.print()}>
             <Printer className="h-4 w-4" /> Imprimir / PDF
@@ -204,36 +217,84 @@ export default function CierresPage() {
       />
       <CajaTabs />
 
-      <div className="max-w-3xl">
-        {error ? (
-          <Card>
-            <CardContent>
-              <p className="text-sm text-carbon-200">No se pudo cargar el historial.</p>
-              <Button variant="outline" className="mt-3" onClick={cargar}>Reintentar</Button>
-            </CardContent>
-          </Card>
-        ) : !cierres ? (
-          <Skeleton className="h-40 w-full" />
-        ) : cierres.length === 0 ? (
-          <>
-            <Card>
-              <EmptyState icon={History} title="Todavía no hay cierres" />
-            </Card>
-            {marcaEtapa}
-          </>
-        ) : (
-          <>
-            {manuales.length > 0 && <ul className="space-y-3">{manuales.map(tarjeta)}</ul>}
-            {inicioEtapa && marcaEtapa}
-            {anteriores.length > 0 && (
-              <>
-                <h2 className="mb-3 mt-8 text-sm font-semibold uppercase tracking-wide text-carbon-300">Cierres anteriores</h2>
-                <ul className="space-y-3">{anteriores.map(tarjeta)}</ul>
-              </>
+      {cargando ? (
+        <Skeleton className="no-print mb-8 h-56 w-full" />
+      ) : !caja ? (
+        <Card className="no-print mb-8">
+          <CardContent>
+            <p className="text-sm text-carbon-200">No se pudo cargar la Caja.</p>
+            <Button variant="outline" className="mt-3" onClick={() => cargarCaja()}>Reintentar</Button>
+          </CardContent>
+        </Card>
+      ) : (
+        <Card className="no-print mb-8">
+          <CardContent className="space-y-4">
+            <div>
+              <h2 className="font-semibold text-white">Cerrar Caja</h2>
+              <p className="mt-0.5 text-sm text-carbon-400">
+                {tituloPeriodo(caja)} · {detallePeriodo(caja)} · {sinMovimientos ? "no hay movimientos para cerrar" : `${plural(caja.cantidad)} sin cerrar`}
+              </p>
+            </div>
+            <div className="grid grid-cols-1 gap-4 min-[480px]:grid-cols-2 xl:grid-cols-4">
+              <StatCard className="bg-carbon-900 tabular-nums" label="Saldo inicial" value={formatCurrency(caja.saldo.periodo.saldoInicial)} />
+              <StatCard className="bg-carbon-900 tabular-nums" label="Ingresos sin cerrar" value={formatCurrency(caja.ingresos)} />
+              <StatCard className="bg-carbon-900 tabular-nums" label="Egresos sin cerrar" value={formatCurrency(caja.egresos)} />
+              <StatCard className="border-brand-500/60 bg-carbon-900 tabular-nums" label="Saldo final" value={formatCurrency(caja.saldo.periodo.saldoFinal)} />
+            </div>
+            {caja.correcciones !== 0 && (
+              <p className="text-sm text-carbon-300">Incluye anulaciones de movimientos anteriores por {formatCurrency(caja.correcciones)}.</p>
             )}
-          </>
-        )}
-      </div>
+            {nota && <p className="text-sm text-amber-300">{nota}</p>}
+            {caja.puedeCerrar ? (
+              <div className="flex flex-col gap-3 sm:flex-row">
+                <Input aria-label="Notas del cierre" type="text" placeholder="Notas (opcional)" value={nuevoCierre.notas} onChange={(e) => nuevoCierre.setNotas(e.target.value)} maxLength={500} />
+                <Button className="shrink-0" onClick={nuevoCierre.abrir} disabled={sinMovimientos}>
+                  <Lock className="h-4 w-4" /> Cerrar Caja
+                </Button>
+              </div>
+            ) : (
+              <p className="text-xs text-carbon-400">Solo un administrador del taller puede cerrar la Caja.</p>
+            )}
+          </CardContent>
+        </Card>
+      )}
+      {nuevoCierre.modal}
+
+      <h2 className="mb-4 text-lg font-semibold text-white">Historial de Cierres</h2>
+
+      {error ? (
+        <Card>
+          <CardContent>
+            <p className="text-sm text-carbon-200">No se pudo cargar el historial.</p>
+            <Button variant="outline" className="mt-3" onClick={cargar}>Reintentar</Button>
+          </CardContent>
+        </Card>
+      ) : !cierres ? (
+        <Skeleton className="h-40 w-full" />
+      ) : cierres.length === 0 ? (
+        <Card>
+          <EmptyState icon={History} title="No hay cierres registrados" />
+        </Card>
+      ) : (
+        <Table>
+          <Thead>
+            <tr>
+              <Th>Período</Th>
+              <Th className="text-right">Saldo Inicial</Th>
+              <Th className="text-right">Ingresos</Th>
+              <Th className="text-right">Egresos</Th>
+              <Th className="text-right">Saldo Final</Th>
+              <Th>Estado</Th>
+            </tr>
+          </Thead>
+          <Tbody>
+            {manuales.map(fila)}
+            {marcaEtapa}
+            {manuales.length > 0 && anteriores.length > 0 && separador("Cierres anteriores", "Muestran los importes tal como se guardaron.")}
+            {anteriores.map(fila)}
+          </Tbody>
+        </Table>
+      )}
 
       <Modal open={deshacer !== null} onClose={() => setDeshacer(null)} title="Deshacer último cierre">
         {deshacer && (
