@@ -274,18 +274,6 @@ export default function CashMovementsPage() {
               : "El saldo parte del último cierre anterior y suma todos los movimientos posteriores, estén o no cerrados."}{" "}
             Cerrar Caja guarda los movimientos: no retira ni mueve dinero.
           </p>
-
-          {caja.saldo.sinCierreAnterior.cantidad > 0 && (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3">
-              <p className="min-w-0 flex-1 text-sm text-amber-300">
-                Hay {registros(caja.saldo.sinCierreAnterior.cantidad)} sin cierre anterior (neto {formatCurrency(caja.saldo.sinCierreAnterior.neto)}).
-                Se muestran en el historial y no están sumados al saldo.
-              </p>
-              <Button variant="outline" size="sm" onClick={() => { setEstadoFilter("sin-cierre-anterior"); setTipoFilter(""); }}>
-                Ver esos movimientos
-              </Button>
-            </div>
-          )}
         </div>
       )}
 
